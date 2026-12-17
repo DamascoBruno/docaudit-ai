@@ -1,0 +1,148 @@
+[
+  {
+    "id": "case-01-valid-saas",
+    "description": "Nota fiscal valida com CNPJ correto, soma exata e alta confianca",
+    "expected_auto_approve": true,
+    "expected_issue_codes": [],
+    "payload": {
+      "supplier_name": "TechBridge Solucoes em Software S.A.",
+      "supplier_cnpj": "11.222.333/0001-81",
+      "invoice_number": "NF-2026-1001",
+      "issue_date": "2026-12-01",
+      "due_date": "2026-12-20",
+      "currency": "BRL",
+      "subtotal": 4500.0,
+      "tax_amount": 450.0,
+      "total_amount": 4950.0,
+      "line_items": [
+        {"description": "Plataforma Cloud", "quantity": 1, "unit_price": 3000.0, "total_price": 3000.0},
+        {"description": "Suporte 24x7", "quantity": 1, "unit_price": 1500.0, "total_price": 1500.0}
+      ],
+      "field_confidences": {
+        "supplier_name": 0.98, "supplier_cnpj": 0.97, "invoice_number": 0.99,
+        "issue_date": 0.96, "due_date": 0.95, "total_amount": 0.99
+      }
+    }
+  },
+  {
+    "id": "case-02-invalid-cnpj",
+    "description": "Nota com digito verificador de CNPJ adulterado",
+    "expected_auto_approve": false,
+    "expected_issue_codes": ["INVALID_CNPJ_CHECKSUM"],
+    "payload": {
+      "supplier_name": "Alpha Consultoria Ltda",
+      "supplier_cnpj": "11.222.333/0001-99",
+      "invoice_number": "NF-2026-1002",
+      "issue_date": "2026-12-02",
+      "due_date": "2026-12-18",
+      "currency": "BRL",
+      "subtotal": 2000.0,
+      "tax_amount": 0.0,
+      "total_amount": 2000.0,
+      "line_items": [
+        {"description": "Consultoria Arquitetura", "quantity": 1, "unit_price": 2000.0, "total_price": 2000.0}
+      ],
+      "field_confidences": {
+        "supplier_name": 0.95, "supplier_cnpj": 0.92, "invoice_number": 0.95,
+        "issue_date": 0.95, "due_date": 0.95, "total_amount": 0.95
+      }
+    }
+  },
+  {
+    "id": "case-03-total-mismatch",
+    "description": "Soma dos itens + impostos nao bate com o total cobrado",
+    "expected_auto_approve": false,
+    "expected_issue_codes": ["TOTAL_MISMATCH"],
+    "payload": {
+      "supplier_name": "NuvemSul Infraestrutura Ltda",
+      "supplier_cnpj": "11.222.333/0001-81",
+      "invoice_number": "NF-2026-1003",
+      "issue_date": "2026-12-03",
+      "due_date": "2026-12-22",
+      "currency": "BRL",
+      "subtotal": 3200.0,
+      "tax_amount": 320.0,
+      "total_amount": 3990.0,
+      "line_items": [
+        {"description": "Kubernetes", "quantity": 1, "unit_price": 2400.0, "total_price": 2400.0},
+        {"description": "Postgres", "quantity": 1, "unit_price": 800.0, "total_price": 800.0}
+      ],
+      "field_confidences": {
+        "supplier_name": 0.95, "supplier_cnpj": 0.95, "invoice_number": 0.95,
+        "issue_date": 0.95, "due_date": 0.95, "total_amount": 0.95
+      }
+    }
+  },
+  {
+    "id": "case-04-due-before-issue",
+    "description": "Data de vencimento anterior a data de emissao",
+    "expected_auto_approve": false,
+    "expected_issue_codes": ["DUE_BEFORE_ISSUE"],
+    "payload": {
+      "supplier_name": "DataPipe Analytics Ltda",
+      "supplier_cnpj": "11.222.333/0001-81",
+      "invoice_number": "NF-2026-1004",
+      "issue_date": "2026-12-10",
+      "due_date": "2026-12-05",
+      "currency": "BRL",
+      "subtotal": 1200.0,
+      "tax_amount": 120.0,
+      "total_amount": 1320.0,
+      "line_items": [
+        {"description": "Pipeline ETL", "quantity": 1, "unit_price": 1200.0, "total_price": 1200.0}
+      ],
+      "field_confidences": {
+        "supplier_name": 0.96, "supplier_cnpj": 0.96, "invoice_number": 0.96,
+        "issue_date": 0.96, "due_date": 0.96, "total_amount": 0.96
+      }
+    }
+  },
+  {
+    "id": "case-05-low-confidence",
+    "description": "Documento borrado com confianca abaixo do threshold no total",
+    "expected_auto_approve": false,
+    "expected_issue_codes": ["LOW_CONFIDENCE"],
+    "payload": {
+      "supplier_name": "Logistica Rapida S.A.",
+      "supplier_cnpj": "11.222.333/0001-81",
+      "invoice_number": "NF-2026-1005",
+      "issue_date": "2026-12-04",
+      "due_date": "2026-12-20",
+      "currency": "BRL",
+      "subtotal": 850.0,
+      "tax_amount": 0.0,
+      "total_amount": 850.0,
+      "line_items": [
+        {"description": "Frete Expresso", "quantity": 1, "unit_price": 850.0, "total_price": 850.0}
+      ],
+      "field_confidences": {
+        "supplier_name": 0.94, "supplier_cnpj": 0.91, "invoice_number": 0.90,
+        "issue_date": 0.92, "due_date": 0.90, "total_amount": 0.62
+      }
+    }
+  },
+  {
+    "id": "case-06-valid-no-tax",
+    "description": "Nota simples valida sem imposto separado",
+    "expected_auto_approve": true,
+    "expected_issue_codes": [],
+    "payload": {
+      "supplier_name": "DesignStudio Criativo ME",
+      "supplier_cnpj": "11.222.333/0001-81",
+      "invoice_number": "NF-2026-1006",
+      "issue_date": "2026-12-08",
+      "due_date": "2026-12-18",
+      "currency": "BRL",
+      "subtotal": 1800.0,
+      "tax_amount": 0.0,
+      "total_amount": 1800.0,
+      "line_items": [
+        {"description": "Design System UI", "quantity": 1, "unit_price": 1800.0, "total_price": 1800.0}
+      ],
+      "field_confidences": {
+        "supplier_name": 0.97, "supplier_cnpj": 0.96, "invoice_number": 0.98,
+        "issue_date": 0.95, "due_date": 0.95, "total_amount": 0.98
+      }
+    }
+  }
+]
