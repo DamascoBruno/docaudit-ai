@@ -8,7 +8,7 @@ import {
   ChevronDown,
   FileText,
   RefreshCw,
-  UploadCloud,
+  Upload,
 } from "lucide-react";
 
 import {
@@ -21,49 +21,42 @@ import type { DashboardMetrics, DocumentSummary } from "@/types/document";
 
 const STATUS_META: Record<
   DocumentSummary["status"],
-  { label: string; dot: string; text: string; bg: string }
+  { label: string; marker: string; text: string }
 > = {
   PENDING: {
-    label: "Na fila",
-    dot: "bg-neutral-400",
-    text: "text-neutral-700",
-    bg: "bg-neutral-100",
+    label: "NA FILA",
+    marker: "bg-[#a3a39e]",
+    text: "text-[#52524e]",
   },
   PROCESSING: {
-    label: "Processando",
-    dot: "bg-blue-500 animate-pulse",
-    text: "text-blue-700",
-    bg: "bg-blue-50",
+    label: "PROCESSANDO",
+    marker: "bg-[#111111] animate-pulse",
+    text: "text-[#111111]",
   },
   AUTO_APPROVED: {
-    label: "Auto-aprovado",
-    dot: "bg-emerald-500",
-    text: "text-emerald-800",
-    bg: "bg-emerald-50",
+    label: "AUTO-APROVADO",
+    marker: "bg-[#166534]",
+    text: "text-[#166534]",
   },
   NEEDS_REVIEW: {
-    label: "Revisão pendente",
-    dot: "bg-amber-500",
-    text: "text-amber-800",
-    bg: "bg-amber-50",
+    label: "REVISÃO",
+    marker: "bg-[#b45309]",
+    text: "text-[#92400e]",
   },
   APPROVED: {
-    label: "Aprovado",
-    dot: "bg-emerald-600",
-    text: "text-emerald-800",
-    bg: "bg-emerald-50",
+    label: "APROVADO",
+    marker: "bg-[#166534]",
+    text: "text-[#166534]",
   },
   REJECTED: {
-    label: "Rejeitado",
-    dot: "bg-red-500",
-    text: "text-red-800",
-    bg: "bg-red-50",
+    label: "REJEITADO",
+    marker: "bg-[#b91c1c]",
+    text: "text-[#b91c1c]",
   },
   FAILED: {
-    label: "Falha",
-    dot: "bg-red-600",
-    text: "text-red-800",
-    bg: "bg-red-50",
+    label: "ERRO",
+    marker: "bg-[#b91c1c]",
+    text: "text-[#b91c1c]",
   },
 };
 
@@ -157,55 +150,53 @@ export default function DashboardPage() {
   }
 
   return (
-    <main className="mx-auto max-w-[1440px] px-5 py-7">
-      {/* Page Header */}
-      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+    <main className="mx-auto max-w-[1440px] px-6 py-8">
+      {/* Editorial Swiss Header */}
+      <div className="flex flex-col justify-between gap-4 border-b border-[#d4d4d0] pb-6 sm:flex-row sm:items-end">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight text-neutral-950">
-            Auditoria de Documentos
-          </h1>
-          <p className="mt-1 text-sm text-neutral-500">
-            Extração estruturada de notas fiscais com validação determinística de
-            CNPJ, somas e datas.
+          <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[#6b6b66]">
+            PAINEL DE AUDITORIA FISCAL
           </p>
+          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-[#111111]">
+            Documentos &amp; Validação
+          </h1>
         </div>
 
-        <div className="flex items-center gap-2.5">
-          {/* Demo dropdown */}
+        <div className="flex items-center gap-2">
           <div className="relative">
             <button
               type="button"
               onClick={() => setDemoMenuOpen((v) => !v)}
               disabled={uploading}
-              className="inline-flex items-center gap-1.5 rounded-md border border-neutral-200 bg-white px-3 py-2 text-[13px] font-medium text-neutral-700 shadow-sm transition hover:bg-neutral-50 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 border border-[#c8c8c4] bg-white px-3 py-2 text-xs font-medium text-[#111111] transition hover:border-[#111111] disabled:opacity-50"
             >
-              Carregar exemplo
-              <ChevronDown className="h-3.5 w-3.5 text-neutral-400" />
+              Simular documento
+              <ChevronDown className="h-3.5 w-3.5 text-[#6b6b66]" />
             </button>
 
             {demoMenuOpen && (
-              <div className="absolute right-0 z-20 mt-1.5 w-64 rounded-lg border border-neutral-200 bg-white p-1.5 shadow-lg">
+              <div className="absolute right-0 z-20 mt-1 w-64 border border-[#111111] bg-white p-1 shadow-sm">
                 <button
                   type="button"
                   onClick={() => handleDemo("divergent")}
-                  className="flex w-full flex-col items-start rounded-md px-3 py-2 text-left transition hover:bg-neutral-50"
+                  className="flex w-full flex-col items-start px-3 py-2 text-left transition hover:bg-[#f2f2f0]"
                 >
-                  <span className="text-[13px] font-medium text-neutral-900">
+                  <span className="text-xs font-medium text-[#111111]">
                     NF com divergências fiscais
                   </span>
-                  <span className="text-xs text-neutral-500">
-                    CNPJ inválido, soma incorreta e vencimento
+                  <span className="text-[11px] text-[#6b6b66]">
+                    CNPJ inválido, soma divergente e vencimento
                   </span>
                 </button>
                 <button
                   type="button"
                   onClick={() => handleDemo("valid")}
-                  className="flex w-full flex-col items-start rounded-md px-3 py-2 text-left transition hover:bg-neutral-50"
+                  className="flex w-full flex-col items-start px-3 py-2 text-left transition hover:bg-[#f2f2f0]"
                 >
-                  <span className="text-[13px] font-medium text-neutral-900">
+                  <span className="text-xs font-medium text-[#111111]">
                     NF válida (auto-aprovação)
                   </span>
-                  <span className="text-xs text-neutral-500">
+                  <span className="text-[11px] text-[#6b6b66]">
                     Passa em todas as regras determinísticas
                   </span>
                 </button>
@@ -217,10 +208,10 @@ export default function DashboardPage() {
             type="button"
             onClick={() => fileInputRef.current?.click()}
             disabled={uploading}
-            className="inline-flex items-center gap-2 rounded-md bg-neutral-900 px-3.5 py-2 text-[13px] font-medium text-white shadow-sm transition hover:bg-neutral-800 disabled:opacity-50"
+            className="inline-flex items-center gap-2 border border-[#111111] bg-[#111111] px-4 py-2 text-xs font-medium text-white transition hover:bg-[#2a2a28] disabled:opacity-50"
           >
-            <UploadCloud className="h-4 w-4" />
-            {uploading ? "Enviando..." : "Enviar documento"}
+            <Upload className="h-3.5 w-3.5" />
+            {uploading ? "Enviando..." : "Enviar PDF / Imagem"}
           </button>
           <input
             ref={fileInputRef}
@@ -233,87 +224,90 @@ export default function DashboardPage() {
       </div>
 
       {error && (
-        <div className="mt-5 flex items-center gap-2.5 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
-          <AlertCircle className="h-4 w-4 shrink-0 text-red-600" />
+        <div className="mt-5 flex items-center gap-2.5 border border-[#b91c1c] bg-white px-4 py-3 text-xs font-medium text-[#b91c1c]">
+          <AlertCircle className="h-4 w-4 shrink-0" />
           <span>{error}</span>
         </div>
       )}
 
-      {/* Hairline-divided KPI Strip (Stripe / Ramp style) */}
-      <section className="mt-6 grid grid-cols-2 divide-y divide-neutral-200 overflow-hidden rounded-lg border border-neutral-200 bg-white sm:grid-cols-4 sm:divide-x sm:divide-y-0">
-        <div className="p-4 sm:p-5">
-          <p className="text-xs font-medium text-neutral-500">
-            Documentos processados
+      {/* Architectural Metric Grid */}
+      <section className="mt-6 grid grid-cols-2 divide-y divide-[#d4d4d0] border border-[#d4d4d0] bg-white sm:grid-cols-4 sm:divide-x sm:divide-y-0">
+        <div className="p-5">
+          <p className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#6b6b66]">
+            TOTAL PROCESSADO
           </p>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="tabular-nums text-2xl font-semibold tracking-tight text-neutral-950">
+          <div className="mt-2.5 flex items-baseline gap-2.5">
+            <span className="tabular-nums text-3xl font-semibold tracking-tight text-[#111111]">
               {metrics?.total_documents ?? 0}
             </span>
-            <span className="text-xs text-neutral-500">
-              {metrics?.auto_approval_rate ?? 0}% auto-aprovados
+            <span className="font-mono text-[11px] text-[#6b6b66]">
+              {metrics?.auto_approval_rate ?? 0}% auto
             </span>
           </div>
         </div>
 
-        <div className="p-4 sm:p-5">
-          <p className="text-xs font-medium text-neutral-500">
-            Aguardando revisão
+        <div className="p-5">
+          <p className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#6b6b66]">
+            FILA DE REVISÃO
           </p>
-          <div className="mt-2 flex items-baseline gap-2">
+          <div className="mt-2.5 flex items-baseline gap-2.5">
             <span
-              className={`tabular-nums text-2xl font-semibold tracking-tight ${
+              className={`tabular-nums text-3xl font-semibold tracking-tight ${
                 (metrics?.needs_review ?? 0) > 0
-                  ? "text-amber-600"
-                  : "text-neutral-950"
+                  ? "text-[#92400e]"
+                  : "text-[#111111]"
               }`}
             >
               {metrics?.needs_review ?? 0}
             </span>
-            <span className="text-xs text-neutral-500">
-              {metrics?.approved_by_human ?? 0} revisados
+            <span className="font-mono text-[11px] text-[#6b6b66]">
+              {metrics?.approved_by_human ?? 0} aprovados
             </span>
           </div>
         </div>
 
-        <div className="p-4 sm:p-5">
-          <p className="text-xs font-medium text-neutral-500">
-            Latência média da extração
+        <div className="p-5">
+          <p className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#6b6b66]">
+            LATÊNCIA MÉDIA
           </p>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="tabular-nums text-2xl font-semibold tracking-tight text-neutral-950">
-              {metrics ? `${Math.round(metrics.avg_latency_ms)} ms` : "—"}
+          <div className="mt-2.5 flex items-baseline gap-2.5">
+            <span className="tabular-nums text-3xl font-semibold tracking-tight text-[#111111]">
+              {metrics ? `${Math.round(metrics.avg_latency_ms)}` : "—"}
+              <span className="ml-0.5 text-sm font-normal text-[#6b6b66]">
+                ms
+              </span>
             </span>
-            <span className="tabular-nums font-mono text-xs text-neutral-500">
+            <span className="tabular-nums font-mono text-[11px] text-[#6b6b66]">
               ${metrics?.total_estimated_cost_usd.toFixed(5) ?? "0.00000"}
             </span>
           </div>
         </div>
 
-        <div className="p-4 sm:p-5">
-          <p className="text-xs font-medium text-neutral-500">
-            Motor de extração
+        <div className="p-5">
+          <p className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#6b6b66]">
+            MOTOR DE EXTRAÇÃO
           </p>
-          <div className="mt-2 flex items-center gap-2">
+          <div className="mt-2.5 flex items-center gap-2">
             <span
-              className={`h-2 w-2 rounded-full ${
+              className={`inline-block h-2 w-2 ${
                 metrics?.active_ai_provider === "gemini"
-                  ? "bg-emerald-500"
-                  : "bg-neutral-400"
+                  ? "bg-[#166534]"
+                  : "bg-[#111111]"
               }`}
             />
-            <span className="text-sm font-semibold text-neutral-900">
+            <span className="text-sm font-semibold text-[#111111]">
               {metrics?.active_ai_provider === "gemini"
                 ? "Google Gemini"
-                : "Modo Demo (Local)"}
+                : "Modo Demo"}
             </span>
           </div>
-          <p className="mt-1 truncate font-mono text-[11px] text-neutral-500">
+          <p className="mt-1 truncate font-mono text-[11px] text-[#6b6b66]">
             {metrics?.active_model ?? "—"}
           </p>
         </div>
       </section>
 
-      {/* Subtle Drag & Drop Bar */}
+      {/* Architectural Dropzone Strip */}
       <div
         onDragOver={(e) => {
           e.preventDefault();
@@ -322,33 +316,33 @@ export default function DashboardPage() {
         onDragLeave={() => setDragging(false)}
         onDrop={handleDrop}
         onClick={() => fileInputRef.current?.click()}
-        className={`mt-5 flex cursor-pointer items-center justify-between rounded-lg border border-dashed px-4 py-3 text-sm transition ${
+        className={`mt-5 flex cursor-pointer items-center justify-between border border-dashed px-4 py-3 transition ${
           dragging
-            ? "border-neutral-900 bg-neutral-100"
-            : "border-neutral-300 bg-white hover:border-neutral-400 hover:bg-neutral-50/70"
+            ? "border-[#111111] bg-white"
+            : "border-[#b8b8b2] bg-[#fafaf8] hover:border-[#111111] hover:bg-white"
         }`}
       >
-        <div className="flex items-center gap-3 text-neutral-600">
-          <UploadCloud className="h-4 w-4 text-neutral-400" />
-          <span className="text-[13px]">
-            <strong className="font-medium text-neutral-900">
+        <div className="flex items-center gap-3 text-xs text-[#444440]">
+          <Upload className="h-3.5 w-3.5 text-[#6b6b66]" />
+          <span>
+            <strong className="font-medium text-[#111111]">
               Arraste uma nota fiscal (PDF, PNG ou JPG)
             </strong>{" "}
-            ou clique aqui para iniciar a auditoria automática
+            ou clique para iniciar a auditoria
           </span>
         </div>
-        <span className="hidden text-xs text-neutral-400 sm:inline">
-          Máx. 15 MB
+        <span className="hidden font-mono text-[11px] text-[#6b6b66] sm:inline">
+          MAX 15 MB
         </span>
       </div>
 
-      {/* Document Queue Table */}
-      <section className="mt-5 overflow-hidden rounded-lg border border-neutral-200 bg-white">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-200 px-4 py-3">
-          <div className="flex items-center gap-1">
+      {/* Swiss Data Table */}
+      <section className="mt-5 border border-[#d4d4d0] bg-white">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#d4d4d0] px-4 py-2.5">
+          <div className="flex flex-wrap items-center gap-1">
             {[
               { value: "", label: "Todos" },
-              { value: "NEEDS_REVIEW", label: "Revisão pendente" },
+              { value: "NEEDS_REVIEW", label: "Revisão" },
               { value: "AUTO_APPROVED", label: "Auto-aprovados" },
               { value: "APPROVED", label: "Aprovados" },
               { value: "REJECTED", label: "Rejeitados" },
@@ -357,10 +351,10 @@ export default function DashboardPage() {
                 key={tab.value}
                 type="button"
                 onClick={() => setFilter(tab.value)}
-                className={`rounded-md px-2.5 py-1.5 text-xs font-medium transition ${
+                className={`px-2.5 py-1 text-xs font-medium transition ${
                   filter === tab.value
-                    ? "bg-neutral-900 text-white"
-                    : "text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900"
+                    ? "bg-[#111111] text-white"
+                    : "text-[#52524e] hover:bg-[#f2f2f0] hover:text-[#111111]"
                 }`}
               >
                 {tab.label}
@@ -371,41 +365,39 @@ export default function DashboardPage() {
           <button
             type="button"
             onClick={loadData}
-            className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-neutral-500 transition hover:bg-neutral-100 hover:text-neutral-800"
+            className="inline-flex items-center gap-1.5 px-2 py-1 font-mono text-[11px] text-[#52524e] transition hover:text-[#111111]"
           >
-            <RefreshCw className="h-3.5 w-3.5" />
-            Atualizar
+            <RefreshCw className="h-3 w-3" />
+            ATUALIZAR
           </button>
         </div>
 
         {docs.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-16 text-center">
-            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-neutral-100 text-neutral-400">
-              <FileText className="h-5 w-5" />
-            </div>
-            <p className="mt-3 text-sm font-medium text-neutral-900">
-              Nenhum documento encontrado
+            <FileText className="h-6 w-6 text-[#a3a39e]" />
+            <p className="mt-3 text-sm font-medium text-[#111111]">
+              Nenhum documento na fila
             </p>
-            <p className="mt-1 max-w-sm text-xs text-neutral-500">
-              Envie um arquivo acima ou use &ldquo;Carregar exemplo&rdquo; para
-              testar a extração e o motor de auditoria.
+            <p className="mt-1 max-w-sm text-xs text-[#6b6b66]">
+              Envie um arquivo acima ou use &ldquo;Simular documento&rdquo; para
+              executar o pipeline completo.
             </p>
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left">
-              <thead className="border-b border-neutral-200 bg-neutral-50/80 text-[11px] font-medium uppercase tracking-wider text-neutral-500">
+              <thead className="border-b border-[#d4d4d0] bg-[#fafaf8] font-mono text-[10px] uppercase tracking-[0.12em] text-[#6b6b66]">
                 <tr>
                   <th className="px-4 py-2.5">Fornecedor / Arquivo</th>
                   <th className="px-4 py-2.5">Status</th>
                   <th className="px-4 py-2.5 text-right">Valor total</th>
                   <th className="px-4 py-2.5">Confiança</th>
                   <th className="px-4 py-2.5">Auditoria</th>
-                  <th className="px-4 py-2.5">Enviado em</th>
+                  <th className="px-4 py-2.5">Data</th>
                   <th className="px-4 py-2.5 text-right" />
                 </tr>
               </thead>
-              <tbody className="divide-y divide-neutral-100 text-[13px]">
+              <tbody className="divide-y divide-[#e6e6e2] text-[13px]">
                 {docs.map((doc) => {
                   const status = STATUS_META[doc.status] ?? STATUS_META.PENDING;
                   const confPct =
@@ -416,84 +408,83 @@ export default function DashboardPage() {
                   return (
                     <tr
                       key={doc.id}
-                      className="group transition hover:bg-neutral-50/90"
+                      className="group transition hover:bg-[#fafaf8]"
                     >
                       <td className="px-4 py-3">
                         <Link
                           href={`/documents/${doc.id}`}
-                          className="block font-medium text-neutral-900 group-hover:text-neutral-950"
+                          className="block font-medium text-[#111111] group-hover:underline"
                         >
                           {doc.supplier_name || doc.filename}
                         </Link>
-                        <p className="mt-0.5 truncate text-xs text-neutral-500">
+                        <p className="mt-0.5 truncate font-mono text-[11px] text-[#6b6b66]">
                           {doc.filename}
                         </p>
                       </td>
 
                       <td className="px-4 py-3">
                         <span
-                          className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium ${status.bg} ${status.text}`}
+                          className={`inline-flex items-center gap-2 font-mono text-[11px] font-medium ${status.text}`}
                         >
                           <span
-                            className={`h-1.5 w-1.5 rounded-full ${status.dot}`}
+                            className={`inline-block h-1.5 w-1.5 ${status.marker}`}
                           />
                           {status.label}
                         </span>
                       </td>
 
-                      <td className="tabular-nums px-4 py-3 text-right font-mono font-medium text-neutral-900">
+                      <td className="tabular-nums px-4 py-3 text-right font-mono text-[13px] font-medium text-[#111111]">
                         {formatCurrency(doc.total_amount)}
                       </td>
 
                       <td className="px-4 py-3">
                         {confPct !== null ? (
-                          <div className="flex items-center gap-2">
-                            <div className="h-1.5 w-14 overflow-hidden rounded-full bg-neutral-200">
+                          <div className="flex items-center gap-2.5">
+                            <div className="h-1 w-14 bg-[#e6e6e2]">
                               <div
-                                className={`h-full rounded-full ${
+                                className={`h-full ${
                                   confPct >= 85
-                                    ? "bg-emerald-500"
+                                    ? "bg-[#111111]"
                                     : confPct >= 70
-                                      ? "bg-amber-500"
-                                      : "bg-red-500"
+                                      ? "bg-[#92400e]"
+                                      : "bg-[#b91c1c]"
                                 }`}
                                 style={{ width: `${confPct}%` }}
                               />
                             </div>
-                            <span className="tabular-nums font-mono text-xs text-neutral-600">
+                            <span className="tabular-nums font-mono text-[11px] text-[#52524e]">
                               {confPct}%
                             </span>
                           </div>
                         ) : (
-                          <span className="text-neutral-400">—</span>
+                          <span className="text-[#a3a39e]">—</span>
                         )}
                       </td>
 
                       <td className="px-4 py-3">
                         {doc.issues_count > 0 ? (
-                          <span className="inline-flex items-center gap-1 text-xs font-medium text-amber-700">
-                            <AlertCircle className="h-3.5 w-3.5 text-amber-500" />
+                          <span className="font-mono text-[11px] font-medium text-[#b91c1c]">
                             {doc.issues_count}{" "}
-                            {doc.issues_count === 1 ? "alerta" : "alertas"}
+                            {doc.issues_count === 1 ? "ALERTA" : "ALERTAS"}
                           </span>
                         ) : (
-                          <span className="text-xs text-neutral-500">
-                            Íntegro
+                          <span className="font-mono text-[11px] text-[#6b6b66]">
+                            OK
                           </span>
                         )}
                       </td>
 
-                      <td className="tabular-nums px-4 py-3 text-xs text-neutral-500">
+                      <td className="tabular-nums px-4 py-3 font-mono text-[11px] text-[#6b6b66]">
                         {formatDateTime(doc.created_at)}
                       </td>
 
                       <td className="px-4 py-3 text-right">
                         <Link
                           href={`/documents/${doc.id}`}
-                          className="inline-flex items-center gap-1 rounded-md border border-neutral-200 bg-white px-2.5 py-1 text-xs font-medium text-neutral-700 transition hover:border-neutral-300 hover:bg-neutral-50 hover:text-neutral-950"
+                          className="inline-flex items-center gap-1 border border-[#d4d4d0] bg-white px-2.5 py-1 font-mono text-[11px] text-[#111111] transition hover:border-[#111111] hover:bg-[#111111] hover:text-white"
                         >
-                          {doc.status === "NEEDS_REVIEW" ? "Revisar" : "Abrir"}
-                          <ArrowUpRight className="h-3.5 w-3.5 text-neutral-400" />
+                          {doc.status === "NEEDS_REVIEW" ? "AUDITAR" : "ABRIR"}
+                          <ArrowUpRight className="h-3 w-3" />
                         </Link>
                       </td>
                     </tr>

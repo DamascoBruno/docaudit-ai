@@ -10,8 +10,8 @@
   }
 
   body {
-    background-color: #f8f9fb;
-    color: #111827;
+    background-color: #f2f2f0;
+    color: #111111;
   }
 }
 
@@ -19,7 +19,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Subtle enterprise scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -28,9 +27,8 @@
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #d1d5db;
-  border-radius: 9999px;
+  background: #c8c8c4;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #9ca3af;
+  background: #8c8c88;
 }
