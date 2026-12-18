@@ -8,6 +8,8 @@
 ![TypeScript](https://img.shields.io/badge/TypeScript-Strict-3178C6?style=flat-square&logo=typescript&logoColor=white)
 ![Docker Compose](https://img.shields.io/badge/Docker-Compose-2496ED?style=flat-square&logo=docker&logoColor=white)
 
+![DocAudit AI — Workbench Split-Screen](./assets/docaudit-ai-projeto.png)
+
 ---
 
 ## O Problema que o Projeto Resolve
@@ -22,17 +24,19 @@ O **DocAudit AI** resolve isso separando responsabilidades em **três camadas**:
 
 ## Arquitetura
 
+![DocAudit AI — Arquitetura e Fluxo de Auditoria](./assets/docaudit-ai-fluxo.jpg)
+
 ```mermaid
 flowchart LR
-    UI[Frontend Next.js + TypeScript] -->|Upload PDF / Imagem| API[FastAPI REST API]
-    API -->|Armazena Arquivo| S3[(MinIO / S3 ou Disco Local)]
-    API -->|Persiste PENDING| DB[(PostgreSQL / SQLite Async)]
-    API -->|Enfileira Job| Q[(Redis + ARQ Worker)]
-    Q -->|Structured Outputs| AI[Google Gemini 3.5 Flash Lite]
-    AI -->|JSON Pydantic v2| VAL[Motor Determinístico]
-    VAL -->|0 alertas + Conf >= 85%| OK[AUTO_APPROVED]
-    VAL -->|Divergência ou Baixa Conf.| REV[NEEDS_REVIEW]
-    REV -->|Revisão Split-Screen + Audit Log| UI
+UI[Frontend Next.js + TypeScript] -->|Upload PDF / Imagem| API[FastAPI REST API]
+API -->|Armazena Arquivo| S3[(MinIO / S3 ou Disco Local)]
+API -->|Persiste PENDING| DB[(PostgreSQL / SQLite Async)]
+API -->|Enfileira Job| Q[(Redis + ARQ Worker)]
+Q -->|Structured Outputs| AI[Google Gemini 3.5 Flash Lite]
+AI -->|JSON Pydantic v2| VAL[Motor Determinístico]
+VAL -->|0 alertas + Conf >= 85%| OK[AUTO_APPROVED]
+VAL -->|Divergência ou Baixa Conf.| REV[NEEDS_REVIEW]
+REV -->|Revisão Split-Screen + Audit Log| UI
 ```
 
 ---
@@ -79,17 +83,17 @@ O projeto inclui uma suite automatizada de avaliação sobre um dataset de gabar
 ### Opção 1 — Local (sem Docker, em 2 minutos)
 1. Copie `.env.example` para `.env` *(opcional: adicione sua `GEMINI_API_KEY` gratuita do [Google AI Studio](https://aistudio.google.com/apikey); se deixar vazio, roda no Modo Demo)*.
 2. **Backend (FastAPI):**
-   ```bash
-   cd backend
-   uv sync
-   uv run uvicorn app.main:app --reload --port 8000
-   ```
+```bash
+cd backend
+uv sync
+uv run uvicorn app.main:app --reload --port 8000
+```
 3. **Frontend (Next.js):**
-   ```bash
-   cd frontend
-   npm install
-   npm run dev
-   ```
+```bash
+cd frontend
+npm install
+npm run dev
+```
 4. Acesse **http://localhost:3000** (e a documentação Swagger em **http://localhost:8000/docs**).
 
 ### Opção 2 — Stack Completa (Docker Compose)
