@@ -105,9 +105,17 @@ export default function DashboardPage() {
 
   useEffect(() => {
     loadData();
+  }, [loadData]);
+
+  // Only poll while there are documents actively being processed
+  const hasInFlight = docs.some(
+    (d) => d.status === "PENDING" || d.status === "PROCESSING"
+  );
+  useEffect(() => {
+    if (!hasInFlight) return;
     const interval = setInterval(loadData, 3000);
     return () => clearInterval(interval);
-  }, [loadData]);
+  }, [hasInFlight, loadData]);
 
   async function processFile(file: File) {
     setUploading(true);

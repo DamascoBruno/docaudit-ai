@@ -42,7 +42,12 @@ async def process_document_pipeline(document_id: str) -> None:
         await db.commit()
 
         try:
-            file_bytes = await asyncio.to_thread(storage.load, doc.storage_key)
+            try:
+                file_bytes = await asyncio.to_thread(storage.load, doc.storage_key)
+            except FileNotFoundError:
+                if doc.file_data is None:
+                    raise
+                file_bytes = doc.file_data
             result = await asyncio.to_thread(
                 extract_invoice_with_ai,
                 file_bytes,

@@ -236,6 +236,7 @@ async def upload_document(
         content_type=content_type,
         file_size=len(data),
         storage_key=storage_key,
+        file_data=data if os.environ.get("VERCEL") == "1" else None,
         status=DocumentStatus.PENDING.value,
     )
     db.add(doc)
@@ -285,6 +286,7 @@ async def create_demo_document(
         content_type="image/svg+xml",
         file_size=len(data),
         storage_key=storage_key,
+        file_data=data if os.environ.get("VERCEL") == "1" else None,
         status=DocumentStatus.PENDING.value,
     )
     db.add(doc)
@@ -380,7 +382,10 @@ async def get_document_file(
     try:
         content = storage.load(doc.storage_key)
     except FileNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        if doc.file_data is not None:
+            content = doc.file_data
+        else:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
     return Response(content=content, media_type=doc.content_type)
 
 

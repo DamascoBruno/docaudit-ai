@@ -57,7 +57,19 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def adapt_for_vercel_serverless(self) -> "Settings":
-        """Vercel serverless filesystem is read-only outside /tmp."""
+        """Normalize Postgres URLs for asyncpg and adapt SQLite/disk paths for Vercel /tmp."""
+        # Support Neon/Vercel Postgres URLs (postgres:// or postgresql:// -> postgresql+asyncpg://)
+        url = self.database_url.strip()
+        if url.startswith("postgres://"):
+            url = "postgresql+asyncpg://" + url[len("postgres://") :]
+        elif url.startswith("postgresql://"):
+            url = "postgresql+asyncpg://" + url[len("postgresql://") :]
+        if url.startswith("postgresql+asyncpg://"):
+            # asyncpg uses ssl=require instead of sslmode=require and doesn't accept channel_binding
+            url = url.replace("sslmode=require", "ssl=require")
+            url = url.replace("&channel_binding=require", "").replace("?channel_binding=require", "")
+        self.database_url = url
+
         if os.environ.get("VERCEL") == "1":
             if self.database_url == "sqlite+aiosqlite:///./docaudit.db":
                 self.database_url = "sqlite+aiosqlite:////tmp/docaudit.db"
