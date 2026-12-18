@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.config import get_settings
-from app.core.database import get_db
+from app.core.database import get_db, get_db_status
 from app.models.document import (
     AuditLog,
     Document,
@@ -302,13 +302,19 @@ def _compute_metrics(docs: list[Document], metrics: list[LLMUsageMetric]) -> Das
 @router.get("/health")
 async def health() -> dict:
     settings = get_settings()
-    return {
+    db_ok, db_err = get_db_status()
+    payload: dict = {
         "status": "ok",
         "ai_provider": settings.effective_ai_provider,
         "model": settings.gemini_model if settings.effective_ai_provider == "gemini" else "docaudit-mock-v1",
         "queue_backend": settings.queue_backend,
         "storage_backend": settings.storage_backend,
+        "db_initialized": db_ok,
+        "db_backend": "postgres" if "postgres" in settings.database_url else "sqlite",
     }
+    if db_err is not None:
+        payload["db_error"] = db_err
+    return payload
 
 
 @router.get("/overview", response_model=OverviewOut)

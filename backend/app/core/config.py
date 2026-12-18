@@ -2,6 +2,7 @@ import json
 import os
 from functools import lru_cache
 from typing import Literal
+from urllib.parse import parse_qsl, urlsplit, urlunsplit
 
 from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -34,6 +35,7 @@ class Settings(BaseSettings):
 
     # Database
     database_url: str = "sqlite+aiosqlite:///./docaudit.db"
+    database_ssl_required: bool = False
 
     # Queue (memory = FastAPI BackgroundTasks; redis = ARQ worker)
     queue_backend: Literal["memory", "redis"] = "memory"
@@ -58,17 +60,21 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def adapt_for_vercel_serverless(self) -> "Settings":
         """Normalize Postgres URLs for asyncpg and adapt SQLite/disk paths for Vercel /tmp."""
-        # Support Neon/Vercel Postgres URLs (postgres:// or postgresql:// -> postgresql+asyncpg://)
+        if self.database_url == "sqlite+aiosqlite:///./docaudit.db":
+            env_pg = os.environ.get("POSTGRES_URL") or os.environ.get("POSTGRES_PRISMA_URL")
+            if env_pg and env_pg.strip():
+                self.database_url = env_pg.strip()
+
         url = self.database_url.strip()
-        if url.startswith("postgres://"):
-            url = "postgresql+asyncpg://" + url[len("postgres://") :]
-        elif url.startswith("postgresql://"):
-            url = "postgresql+asyncpg://" + url[len("postgresql://") :]
-        if url.startswith("postgresql+asyncpg://"):
-            # asyncpg uses ssl=require instead of sslmode=require and doesn't accept channel_binding
-            url = url.replace("sslmode=require", "ssl=require")
-            url = url.replace("&channel_binding=require", "").replace("?channel_binding=require", "")
-        self.database_url = url
+        if url.startswith(("postgres://", "postgresql://", "postgresql+asyncpg://")):
+            parts = urlsplit(url)
+            query_params = dict(parse_qsl(parts.query))
+            sslmode = query_params.get("sslmode", "").lower()
+            host = (parts.hostname or "").lower()
+            if sslmode != "disable" and host not in ("localhost", "127.0.0.1", "postgres", ""):
+                self.database_ssl_required = True
+            # Strip libpq query params (sslmode, channel_binding, etc.) unsupported by asyncpg
+            self.database_url = urlunsplit(("postgresql+asyncpg", parts.netloc, parts.path, "", ""))
 
         if os.environ.get("VERCEL") == "1":
             if self.database_url == "sqlite+aiosqlite:///./docaudit.db":

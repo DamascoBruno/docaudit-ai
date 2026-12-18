@@ -1,18 +1,24 @@
+import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.routes import router as api_router
+from app.core import database
 from app.core.config import get_settings
-from app.core.database import init_db
 
+logger = logging.getLogger(__name__)
 settings = get_settings()
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    await init_db()
+    try:
+        await database.init_db()
+    except Exception as exc:
+        logger.exception("Database initialization failed during lifespan startup")
+        database._db_init_error = f"{type(exc).__name__}: {exc}"
     yield
 
 
