@@ -1,6 +1,8 @@
+import json
 from functools import lru_cache
 from typing import Literal
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -13,7 +15,21 @@ class Settings(BaseSettings):
 
     app_name: str = "DocAudit AI"
     environment: str = "development"
-    cors_origins: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
+    cors_origins: str | list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
+
+    @field_validator("cors_origins", mode="before")
+    @classmethod
+    def parse_cors_origins(cls, v: object) -> list[str]:
+        if isinstance(v, list):
+            return [str(item).strip() for item in v if str(item).strip()]
+        if isinstance(v, str):
+            raw = v.strip()
+            if not raw:
+                return ["http://localhost:3000"]
+            if raw.startswith("["):
+                return [str(item).strip() for item in json.loads(raw)]
+            return [item.strip() for item in raw.split(",") if item.strip()]
+        return ["http://localhost:3000"]
 
     # Database
     database_url: str = "sqlite+aiosqlite:///./docaudit.db"
