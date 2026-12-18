@@ -84,3 +84,53 @@ async def test_demo_divergent_and_human_review_flow():
         metrics_resp = await client.get("/api/metrics")
         assert metrics_resp.status_code == 200
         assert metrics_resp.json()["total_documents"] >= 1
+
+
+async def test_upload_rejects_invalid_and_spoofed_files():
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        # 1. Unsupported extension (.txt) -> 400
+        txt_resp = await client.post(
+            "/api/documents/upload",
+            files={"file": ("nota.txt", b"texto qualquer", "text/plain")},
+        )
+        assert txt_resp.status_code == 400
+
+        # 2. Spoofed .pdf with non-PDF bytes -> 400
+        spoof_resp = await client.post(
+            "/api/documents/upload",
+            files={"file": ("falso.pdf", b"not a real pdf binary", "application/pdf")},
+        )
+        assert spoof_resp.status_code == 400
+
+        # 3. Valid PDF header in mock mode (no GEMINI_API_KEY) -> rejected as unverified, NEVER falsely auto-approved
+        real_pdf_resp = await client.post(
+            "/api/documents/upload",
+            files={"file": ("aleatorio.pdf", b"%PDF-1.4\n1 0 obj\n<<>>\nendobj\n", "application/pdf")},
+        )
+        assert real_pdf_resp.status_code == 201
+        uploaded_id = real_pdf_resp.json()["id"]
+
+        detail = (await client.get(f"/api/documents/{uploaded_id}")).json()
+        assert detail["status"] == "REJECTED"
+        assert detail["extraction"]["validation_issues"][0]["code"] == "NOT_A_FINANCIAL_DOCUMENT"
+
+
+async def test_overview_and_delete_document():
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        created = await client.post("/api/documents/demo?scenario=valid")
+        assert created.status_code == 201
+        doc_id = created.json()["id"]
+
+        overview_resp = await client.get("/api/overview")
+        assert overview_resp.status_code == 200
+        overview = overview_resp.json()
+        assert "metrics" in overview
+        assert any(d["id"] == doc_id for d in overview["documents"])
+
+        del_resp = await client.delete(f"/api/documents/{doc_id}")
+        assert del_resp.status_code == 204
+
+        missing_resp = await client.get(f"/api/documents/{doc_id}")
+        assert missing_resp.status_code == 404

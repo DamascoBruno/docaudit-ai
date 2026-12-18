@@ -8,16 +8,20 @@ import {
   ChevronDown,
   FileText,
   RefreshCw,
+  Trash2,
   Upload,
 } from "lucide-react";
 
 import {
   createDemoDocument,
-  fetchDocuments,
-  fetchMetrics,
+  deleteDocument,
+  fetchOverview,
   uploadDocument,
 } from "@/lib/api";
 import type { DashboardMetrics, DocumentSummary } from "@/types/document";
+
+const ALLOWED_EXTENSIONS = [".pdf", ".png", ".jpg", ".jpeg", ".webp"];
+const MAX_FILE_BYTES = 15 * 1024 * 1024;
 
 const STATUS_META: Record<
   DocumentSummary["status"],
@@ -82,6 +86,7 @@ export default function DashboardPage() {
   const [docs, setDocs] = useState<DocumentSummary[]>([]);
   const [filter, setFilter] = useState<string>("");
   const [uploading, setUploading] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const [demoMenuOpen, setDemoMenuOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -89,16 +94,13 @@ export default function DashboardPage() {
 
   const loadData = useCallback(async () => {
     try {
-      const [m, d] = await Promise.all([
-        fetchMetrics(),
-        fetchDocuments(filter || undefined),
-      ]);
-      setMetrics(m);
-      setDocs(d);
+      const overview = await fetchOverview(filter || undefined);
+      setMetrics(overview.metrics);
+      setDocs(overview.documents);
       setError(null);
     } catch {
       setError(
-        "Sem conexão com a API em http://localhost:8000. Verifique se o backend FastAPI está em execução."
+        "Não foi possível conectar à API. Tente atualizar novamente em instantes."
       );
     }
   }, [filter]);
@@ -118,6 +120,25 @@ export default function DashboardPage() {
   }, [hasInFlight, loadData]);
 
   async function processFile(file: File) {
+    const lowerName = file.name.toLowerCase();
+    const hasValidExt = ALLOWED_EXTENSIONS.some((ext) =>
+      lowerName.endsWith(ext)
+    );
+    if (!hasValidExt) {
+      setError(
+        "Formato não suportado. Envie apenas arquivos PDF, PNG, JPG ou WEBP (máx. 15 MB)."
+      );
+      if (fileInputRef.current) fileInputRef.current.value = "";
+      return;
+    }
+    if (file.size === 0 || file.size > MAX_FILE_BYTES) {
+      setError(
+        "Tamanho de arquivo inválido. O documento deve ter entre 1 byte e 15 MB."
+      );
+      if (fileInputRef.current) fileInputRef.current.value = "";
+      return;
+    }
+
     setUploading(true);
     setError(null);
     try {
@@ -154,6 +175,21 @@ export default function DashboardPage() {
       setError(err instanceof Error ? err.message : "Erro ao gerar exemplo");
     } finally {
       setUploading(false);
+    }
+  }
+
+  async function handleDelete(id: string) {
+    setDeletingId(id);
+    setError(null);
+    try {
+      await deleteDocument(id);
+      await loadData();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Erro ao excluir documento"
+      );
+    } finally {
+      setDeletingId(null);
     }
   }
 
@@ -224,7 +260,7 @@ export default function DashboardPage() {
           <input
             ref={fileInputRef}
             type="file"
-            accept=".pdf,.png,.jpg,.jpeg,.webp,.svg"
+            accept=".pdf,.png,.jpg,.jpeg,.webp"
             className="hidden"
             onChange={handleFileChange}
           />
@@ -334,7 +370,7 @@ export default function DashboardPage() {
           <Upload className="h-3.5 w-3.5 text-[#6b6b66]" />
           <span>
             <strong className="font-medium text-[#111111]">
-              Arraste uma nota fiscal (PDF, PNG ou JPG)
+              Arraste uma nota fiscal (PDF, PNG, JPG ou WEBP)
             </strong>{" "}
             ou clique para iniciar a auditoria
           </span>
@@ -396,13 +432,21 @@ export default function DashboardPage() {
             <table className="w-full text-left">
               <thead className="border-b border-[#d4d4d0] bg-[#fafaf8] font-mono text-[10px] uppercase tracking-[0.12em] text-[#6b6b66]">
                 <tr>
-                  <th className="px-4 py-2.5">Fornecedor / Arquivo</th>
-                  <th className="px-4 py-2.5">Status</th>
-                  <th className="px-4 py-2.5 text-right">Valor total</th>
-                  <th className="px-4 py-2.5">Confiança</th>
-                  <th className="px-4 py-2.5">Auditoria</th>
-                  <th className="px-4 py-2.5">Data</th>
-                  <th className="px-4 py-2.5 text-right" />
+                  <th className="px-3 py-2.5">Fornecedor / Arquivo</th>
+                  <th className="whitespace-nowrap px-3 py-2.5">Status</th>
+                  <th className="whitespace-nowrap px-3 py-2.5 text-right">
+                    Valor total
+                  </th>
+                  <th className="hidden whitespace-nowrap px-3 py-2.5 md:table-cell">
+                    Confiança
+                  </th>
+                  <th className="whitespace-nowrap px-3 py-2.5">Auditoria</th>
+                  <th className="hidden whitespace-nowrap px-3 py-2.5 xl:table-cell">
+                    Data
+                  </th>
+                  <th className="whitespace-nowrap px-3 py-2.5 text-right">
+                    Ações
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#e6e6e2] text-[13px]">
@@ -418,19 +462,23 @@ export default function DashboardPage() {
                       key={doc.id}
                       className="group transition hover:bg-[#fafaf8]"
                     >
-                      <td className="px-4 py-3">
+                      <td className="max-w-[200px] px-3 py-3 sm:max-w-[260px]">
                         <Link
                           href={`/documents/${doc.id}`}
-                          className="block font-medium text-[#111111] group-hover:underline"
+                          className="block truncate font-medium text-[#111111] group-hover:underline"
+                          title={doc.supplier_name || doc.filename}
                         >
                           {doc.supplier_name || doc.filename}
                         </Link>
-                        <p className="mt-0.5 truncate font-mono text-[11px] text-[#6b6b66]">
+                        <p
+                          className="mt-0.5 truncate font-mono text-[11px] text-[#6b6b66]"
+                          title={doc.filename}
+                        >
                           {doc.filename}
                         </p>
                       </td>
 
-                      <td className="px-4 py-3">
+                      <td className="whitespace-nowrap px-3 py-3">
                         <span
                           className={`inline-flex items-center gap-2 font-mono text-[11px] font-medium ${status.text}`}
                         >
@@ -441,14 +489,14 @@ export default function DashboardPage() {
                         </span>
                       </td>
 
-                      <td className="tabular-nums px-4 py-3 text-right font-mono text-[13px] font-medium text-[#111111]">
+                      <td className="tabular-nums whitespace-nowrap px-3 py-3 text-right font-mono text-[13px] font-medium text-[#111111]">
                         {formatCurrency(doc.total_amount)}
                       </td>
 
-                      <td className="px-4 py-3">
+                      <td className="hidden whitespace-nowrap px-3 py-3 md:table-cell">
                         {confPct !== null ? (
-                          <div className="flex items-center gap-2.5">
-                            <div className="h-1 w-14 bg-[#e6e6e2]">
+                          <div className="flex items-center gap-2">
+                            <div className="h-1 w-12 bg-[#e6e6e2]">
                               <div
                                 className={`h-full ${
                                   confPct >= 85
@@ -469,7 +517,7 @@ export default function DashboardPage() {
                         )}
                       </td>
 
-                      <td className="px-4 py-3">
+                      <td className="whitespace-nowrap px-3 py-3">
                         {doc.issues_count > 0 ? (
                           <span className="font-mono text-[11px] font-medium text-[#b91c1c]">
                             {doc.issues_count}{" "}
@@ -482,18 +530,31 @@ export default function DashboardPage() {
                         )}
                       </td>
 
-                      <td className="tabular-nums px-4 py-3 font-mono text-[11px] text-[#6b6b66]">
+                      <td className="tabular-nums hidden whitespace-nowrap px-3 py-3 font-mono text-[11px] text-[#6b6b66] xl:table-cell">
                         {formatDateTime(doc.created_at)}
                       </td>
 
-                      <td className="px-4 py-3 text-right">
-                        <Link
-                          href={`/documents/${doc.id}`}
-                          className="inline-flex items-center gap-1 border border-[#d4d4d0] bg-white px-2.5 py-1 font-mono text-[11px] text-[#111111] transition hover:border-[#111111] hover:bg-[#111111] hover:text-white"
-                        >
-                          {doc.status === "NEEDS_REVIEW" ? "AUDITAR" : "ABRIR"}
-                          <ArrowUpRight className="h-3 w-3" />
-                        </Link>
+                      <td className="whitespace-nowrap px-3 py-3 text-right">
+                        <div className="inline-flex items-center gap-1.5">
+                          <Link
+                            href={`/documents/${doc.id}`}
+                            className="inline-flex items-center gap-1 border border-[#d4d4d0] bg-white px-2.5 py-1 font-mono text-[11px] text-[#111111] transition hover:border-[#111111] hover:bg-[#111111] hover:text-white"
+                          >
+                            {doc.status === "NEEDS_REVIEW"
+                              ? "AUDITAR"
+                              : "ABRIR"}
+                            <ArrowUpRight className="h-3 w-3" />
+                          </Link>
+                          <button
+                            type="button"
+                            onClick={() => handleDelete(doc.id)}
+                            disabled={deletingId === doc.id}
+                            title="Excluir documento"
+                            className="inline-flex items-center justify-center border border-transparent p-1.5 text-[#6b6b66] transition hover:border-[#b91c1c] hover:text-[#b91c1c] disabled:opacity-40"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );

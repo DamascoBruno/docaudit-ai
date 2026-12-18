@@ -2,11 +2,28 @@ import type {
   DashboardMetrics,
   DocumentDetail,
   DocumentSummary,
+  OverviewResponse,
 } from "@/types/document";
 
 export const API_URL =
   process.env.NEXT_PUBLIC_API_URL ||
   (process.env.NODE_ENV === "development" ? "http://localhost:8000" : "");
+
+export async function fetchOverview(status?: string): Promise<OverviewResponse> {
+  const query = status ? `?status=${encodeURIComponent(status)}` : "";
+  const res = await fetch(`${API_URL}/api/overview${query}`, {
+    cache: "no-store",
+  });
+  if (!res.ok) throw new Error("Falha ao carregar painel de auditoria");
+  return res.json();
+}
+
+export async function deleteDocument(id: string): Promise<void> {
+  const res = await fetch(`${API_URL}/api/documents/${id}`, {
+    method: "DELETE",
+  });
+  if (!res.ok) throw new Error("Falha ao excluir documento");
+}
 
 export async function fetchMetrics(): Promise<DashboardMetrics> {
   const res = await fetch(`${API_URL}/api/metrics`, { cache: "no-store" });

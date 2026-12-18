@@ -144,5 +144,29 @@
         "issue_date": 0.95, "due_date": 0.95, "total_amount": 0.98
       }
     }
+  },
+  {
+    "id": "case-07-non-financial-doc",
+    "description": "Arquivo não fiscal (imagem/texto aleatório) deve ser rejeitado",
+    "expected_auto_approve": false,
+    "expected_issue_codes": ["NOT_A_FINANCIAL_DOCUMENT"],
+    "payload": {
+      "is_financial_document": false,
+      "document_type": "nao_fiscal",
+      "supplier_name": null,
+      "supplier_cnpj": null,
+      "invoice_number": null,
+      "issue_date": null,
+      "due_date": null,
+      "currency": "BRL",
+      "subtotal": null,
+      "tax_amount": null,
+      "total_amount": null,
+      "line_items": [],
+      "field_confidences": {
+        "supplier_name": 0.0, "supplier_cnpj": 0.0, "invoice_number": 0.0,
+        "issue_date": 0.0, "due_date": 0.0, "total_amount": 0.0
+      }
+    }
   }
 ]

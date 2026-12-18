@@ -23,6 +23,14 @@ class FieldConfidencesSchema(BaseModel):
 class ExtractedInvoiceSchema(BaseModel):
     """Strict structured output contract enforced on the LLM."""
 
+    is_financial_document: bool = Field(
+        True,
+        description="True apenas se o arquivo for realmente uma nota fiscal, fatura, boleto ou recibo financeiro. False para fotos aleatórias, memes ou documentos não fiscais.",
+    )
+    document_type: str = Field(
+        "nota_fiscal",
+        description="Tipo identificado do documento (ex: nota_fiscal, fatura, recibo, nao_fiscal)",
+    )
     supplier_name: str | None = Field(None, description="Razao social ou nome do fornecedor")
     supplier_cnpj: str | None = Field(None, description="CNPJ do fornecedor (ex: 11.222.333/0001-81)")
     invoice_number: str | None = Field(None, description="Numero da nota fiscal ou fatura")
@@ -148,4 +156,10 @@ class DashboardMetricsOut(BaseModel):
     total_estimated_cost_usd: float
     active_ai_provider: str
     active_model: str
+    is_ephemeral_storage: bool = False
     top_validation_issues: list[dict]
+
+
+class OverviewOut(BaseModel):
+    metrics: DashboardMetricsOut
+    documents: list[DocumentSummaryOut]

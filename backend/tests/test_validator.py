@@ -80,3 +80,23 @@ def test_detects_math_mismatch_and_invalid_cnpj():
     assert "DUE_BEFORE_ISSUE" in codes
     assert "LOW_CONFIDENCE" in codes
     assert should_auto_approve is False
+
+
+def test_rejects_non_financial_document():
+    doc = ExtractedInvoiceSchema(
+        is_financial_document=False,
+        document_type="nao_fiscal",
+        field_confidences=FieldConfidencesSchema(
+            supplier_name=0.0,
+            supplier_cnpj=0.0,
+            invoice_number=0.0,
+            issue_date=0.0,
+            due_date=0.0,
+            total_amount=0.0,
+        ),
+    )
+
+    issues, confidence, should_auto_approve = validate_extraction(doc)
+    assert [i.code for i in issues] == ["NOT_A_FINANCIAL_DOCUMENT"]
+    assert confidence == 0.0
+    assert should_auto_approve is False

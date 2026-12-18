@@ -98,11 +98,18 @@ async def process_document_pipeline(document_id: str) -> None:
             )
             db.add(metric)
 
-            doc.status = (
-                DocumentStatus.AUTO_APPROVED.value
-                if should_auto_approve
-                else DocumentStatus.NEEDS_REVIEW.value
-            )
+            if not result.data.is_financial_document:
+                doc.status = DocumentStatus.REJECTED.value
+                audit_note = (
+                    "Rejeitado automaticamente: arquivo não reconhecido como documento fiscal "
+                    "(ou Modo Demo sem GEMINI_API_KEY)."
+                )
+            elif should_auto_approve:
+                doc.status = DocumentStatus.AUTO_APPROVED.value
+                audit_note = "Aprovado automaticamente: todas as regras de negócio e confiança atendidas."
+            else:
+                doc.status = DocumentStatus.NEEDS_REVIEW.value
+                audit_note = f"Encaminhado para revisão humana ({len(issues)} alerta(s) detectado(s))."
 
             audit = AuditLog(
                 document_id=doc.id,
@@ -114,11 +121,7 @@ async def process_document_pipeline(document_id: str) -> None:
                     "issues_found": len(issues),
                     "latency_ms": result.latency_ms,
                 },
-                notes=(
-                    "Aprovado automaticamente: todas as regras de negocio e confianca atendidas."
-                    if should_auto_approve
-                    else f"Encaminhado para revisao humana ({len(issues)} alerta(s) detectado(s))."
-                ),
+                notes=audit_note,
             )
             db.add(audit)
             await db.commit()

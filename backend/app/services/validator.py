@@ -50,6 +50,21 @@ def validate_extraction(
     issues: list[ValidationIssueSchema] = []
     ref_today = today or date.today()
 
+    # 0. Reject non-financial documents immediately
+    if not data.is_financial_document:
+        issues.append(
+            ValidationIssueSchema(
+                code="NOT_A_FINANCIAL_DOCUMENT",
+                field="supplier_name",
+                severity="error",
+                message=(
+                    f"Arquivo não reconhecido como documento fiscal válido "
+                    f"(classificado como '{data.document_type}'). Envie uma nota fiscal, fatura ou recibo."
+                ),
+            )
+        )
+        return issues, 0.0, False
+
     # 1. Required fields check
     if not data.supplier_name or not data.supplier_name.strip():
         issues.append(
@@ -57,7 +72,7 @@ def validate_extraction(
                 code="MISSING_SUPPLIER",
                 field="supplier_name",
                 severity="error",
-                message="Nome do fornecedor nao identificado no documento.",
+                message="Nome do fornecedor não identificado no documento.",
             )
         )
 
@@ -78,7 +93,7 @@ def validate_extraction(
                 code="MISSING_CNPJ",
                 field="supplier_cnpj",
                 severity="error",
-                message="CNPJ do fornecedor nao encontrado.",
+                message="CNPJ do fornecedor não encontrado.",
             )
         )
     elif not is_valid_cnpj(data.supplier_cnpj):
@@ -87,7 +102,7 @@ def validate_extraction(
                 code="INVALID_CNPJ_CHECKSUM",
                 field="supplier_cnpj",
                 severity="error",
-                message=f"CNPJ '{data.supplier_cnpj}' falhou na validacao de digitos verificadores.",
+                message=f"CNPJ '{data.supplier_cnpj}' falhou na validação de dígitos verificadores.",
             )
         )
 
@@ -124,7 +139,7 @@ def validate_extraction(
                 code="INVALID_ISSUE_DATE_FORMAT",
                 field="issue_date",
                 severity="error",
-                message=f"Data de emissao '{data.issue_date}' nao esta no formato YYYY-MM-DD.",
+                message=f"Data de emissão '{data.issue_date}' não está no formato YYYY-MM-DD.",
             )
         )
     elif issue_dt and issue_dt > ref_today:
@@ -133,7 +148,7 @@ def validate_extraction(
                 code="FUTURE_ISSUE_DATE",
                 field="issue_date",
                 severity="warning",
-                message=f"Data de emissao ({issue_dt.isoformat()}) esta no futuro.",
+                message=f"Data de emissão ({issue_dt.isoformat()}) está no futuro.",
             )
         )
 
@@ -143,7 +158,7 @@ def validate_extraction(
                 code="INVALID_DUE_DATE_FORMAT",
                 field="due_date",
                 severity="error",
-                message=f"Data de vencimento '{data.due_date}' nao esta no formato YYYY-MM-DD.",
+                message=f"Data de vencimento '{data.due_date}' não está no formato YYYY-MM-DD.",
             )
         )
     elif issue_dt and due_dt and due_dt < issue_dt:
@@ -153,7 +168,7 @@ def validate_extraction(
                 field="due_date",
                 severity="error",
                 message=(
-                    f"Vencimento ({due_dt.isoformat()}) e anterior a data de emissao "
+                    f"Vencimento ({due_dt.isoformat()}) é anterior à data de emissão "
                     f"({issue_dt.isoformat()})."
                 ),
             )
@@ -171,8 +186,8 @@ def validate_extraction(
                     field=field_name,
                     severity="warning",
                     message=(
-                        f"Confianca baixa ({score * 100:.0f}%) no campo '{field_name}' "
-                        f"(minimo exigido: {confidence_threshold * 100:.0f}%)."
+                        f"Confiança baixa ({score * 100:.0f}%) no campo '{field_name}' "
+                        f"(mínimo exigido: {confidence_threshold * 100:.0f}%)."
                     ),
                 )
             )

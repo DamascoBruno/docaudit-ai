@@ -102,5 +102,11 @@ export interface DashboardMetrics {
   total_estimated_cost_usd: number;
   active_ai_provider: string;
   active_model: string;
+  is_ephemeral_storage?: boolean;
   top_validation_issues: { code: string; count: number }[];
+}
+
+export interface OverviewResponse {
+  metrics: DashboardMetrics;
+  documents: DocumentSummary[];
 }
