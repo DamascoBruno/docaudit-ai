@@ -5,7 +5,8 @@ import type {
 } from "@/types/document";
 
 export const API_URL =
-  process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+  process.env.NEXT_PUBLIC_API_URL ||
+  (process.env.NODE_ENV === "development" ? "http://localhost:8000" : "");
 
 export async function fetchMetrics(): Promise<DashboardMetrics> {
   const res = await fetch(`${API_URL}/api/metrics`, { cache: "no-store" });

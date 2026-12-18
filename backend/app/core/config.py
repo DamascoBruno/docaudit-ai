@@ -1,8 +1,9 @@
 import json
+import os
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import field_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -53,6 +54,16 @@ class Settings(BaseSettings):
 
     # Business rules
     confidence_threshold: float = 0.85
+
+    @model_validator(mode="after")
+    def adapt_for_vercel_serverless(self) -> "Settings":
+        """Vercel serverless filesystem is read-only outside /tmp."""
+        if os.environ.get("VERCEL") == "1":
+            if self.database_url == "sqlite+aiosqlite:///./docaudit.db":
+                self.database_url = "sqlite+aiosqlite:////tmp/docaudit.db"
+            if self.local_storage_dir == "./storage":
+                self.local_storage_dir = "/tmp/docaudit-storage"
+        return self
 
     @property
     def effective_ai_provider(self) -> Literal["gemini", "mock"]:

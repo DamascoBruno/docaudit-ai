@@ -1,4 +1,5 @@
 import json
+import os
 from collections import Counter
 from typing import Literal
 from uuid import uuid4
@@ -37,7 +38,6 @@ from app.schemas.document import (
 from app.services.processor import process_document_pipeline
 from app.services.storage import get_storage_service
 from app.services.validator import validate_extraction
-from app.worker.tasks import enqueue_document_redis
 
 router = APIRouter(prefix="/api", tags=["documents"])
 
@@ -55,7 +55,12 @@ ALLOWED_CONTENT_TYPES = {
 async def _dispatch_processing(document_id: str, background_tasks: BackgroundTasks) -> None:
     settings = get_settings()
     if settings.queue_backend == "redis":
+        from app.worker.tasks import enqueue_document_redis
+
         await enqueue_document_redis(document_id)
+    elif os.environ.get("VERCEL") == "1":
+        # In serverless environments, execute inline before the lambda freezes
+        await process_document_pipeline(document_id)
     else:
         background_tasks.add_task(process_document_pipeline, document_id)
 

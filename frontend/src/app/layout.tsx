@@ -54,7 +54,12 @@ export default function RootLayout({
 
             <div className="flex items-center gap-4">
               <a
-                href={`${process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000"}/docs`}
+                href={`${
+                  process.env.NEXT_PUBLIC_API_URL ||
+                  (process.env.NODE_ENV === "development"
+                    ? "http://localhost:8000"
+                    : "")
+                }/docs`}
                 target="_blank"
                 rel="noreferrer"
                 className="inline-flex items-center gap-1 border border-[#d4d4d0] bg-white px-2.5 py-1 font-mono text-[11px] uppercase tracking-wider text-[#444440] transition hover:border-[#111111] hover:text-[#111111]"
