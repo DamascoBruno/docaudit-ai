@@ -21,6 +21,7 @@ storage/
 frontend/node_modules/
 frontend/.next/
 frontend/out/
+*.tsbuildinfo
 
 # OS / Editors
 .DS_Store
