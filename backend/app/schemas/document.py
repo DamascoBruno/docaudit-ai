@@ -99,6 +99,7 @@ class DocumentSummaryOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: str
+    client_name: str | None = None
     filename: str
     content_type: str
     file_size: int
@@ -117,6 +118,7 @@ class DocumentDetailOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: str
+    client_name: str | None = None
     filename: str
     content_type: str
     file_size: int
@@ -154,6 +156,9 @@ class DashboardMetricsOut(BaseModel):
     auto_approval_rate: float
     avg_latency_ms: float
     total_estimated_cost_usd: float
+    total_audited_amount: float = 0.0
+    at_risk_amount: float = 0.0
+    estimated_minutes_saved: int = 0
     active_ai_provider: str
     active_model: str
     is_ephemeral_storage: bool = False
@@ -163,6 +168,7 @@ class DashboardMetricsOut(BaseModel):
 class OverviewOut(BaseModel):
     metrics: DashboardMetricsOut
     documents: list[DocumentSummaryOut]
+    clients: list[str] = Field(default_factory=list)
 
 
 class BatchUploadErrorOut(BaseModel):

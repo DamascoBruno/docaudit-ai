@@ -54,6 +54,7 @@ type int = number;
 
 export interface DocumentSummary {
   id: string;
+  client_name?: string | null;
   filename: string;
   content_type: string;
   file_size: number;
@@ -100,6 +101,9 @@ export interface DashboardMetrics {
   auto_approval_rate: number;
   avg_latency_ms: number;
   total_estimated_cost_usd: number;
+  total_audited_amount?: number;
+  at_risk_amount?: number;
+  estimated_minutes_saved?: number;
   active_ai_provider: string;
   active_model: string;
   is_ephemeral_storage?: boolean;
@@ -109,6 +113,7 @@ export interface DashboardMetrics {
 export interface OverviewResponse {
   metrics: DashboardMetrics;
   documents: DocumentSummary[];
+  clients?: string[];
 }
 
 export interface BatchUploadError {

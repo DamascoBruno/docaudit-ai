@@ -5,6 +5,7 @@ import Link from "next/link";
 import {
   AlertCircle,
   ArrowUpRight,
+  Building2,
   ChevronDown,
   Download,
   FileText,
@@ -14,6 +15,7 @@ import {
   Upload,
 } from "lucide-react";
 
+import { LandingPage } from "@/components/LandingPage";
 import {
   AUTH_CHANGE_EVENT,
   createDemoDocument,
@@ -88,10 +90,23 @@ function formatDateTime(iso: string) {
   });
 }
 
+function formatMinutesSaved(minutes: number) {
+  if (!minutes || minutes <= 0) return "0 min";
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  if (h === 0) return `${m} min`;
+  return m > 0 ? `${h}h ${m}m` : `${h}h`;
+}
+
 export default function DashboardPage() {
   const [metrics, setMetrics] = useState<DashboardMetrics | null>(null);
   const [docs, setDocs] = useState<DocumentSummary[]>([]);
+  const [clients, setClients] = useState<string[]>([]);
   const [filter, setFilter] = useState<string>("");
+  const [clientFilter, setClientFilter] = useState<string>("");
+  const [uploadClient, setUploadClient] = useState<string>("");
+  const [requiresAuth, setRequiresAuth] = useState<boolean>(false);
+  const [initialLoaded, setInitialLoaded] = useState<boolean>(false);
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<{
     done: number;
@@ -106,22 +121,31 @@ export default function DashboardPage() {
 
   const loadData = useCallback(async () => {
     try {
-      const overview = await fetchOverview(filter || undefined);
+      const overview = await fetchOverview(
+        filter || undefined,
+        clientFilter || undefined
+      );
       setMetrics(overview.metrics);
       setDocs(overview.documents);
+      setClients(overview.clients ?? []);
+      setRequiresAuth(false);
       setError(null);
     } catch (err) {
       if (err instanceof Error && err.message === "AUTH_REQUIRED") {
         setDocs([]);
         setMetrics(null);
-        setError("Faça login para acessar os documentos da sua empresa.");
+        setClients([]);
+        setRequiresAuth(true);
+        setError(null);
       } else {
         setError(
           "Não foi possível conectar à API. Tente atualizar novamente em instantes."
         );
       }
+    } finally {
+      setInitialLoaded(true);
     }
-  }, [filter]);
+  }, [filter, clientFilter]);
 
   useEffect(() => {
     loadData();
@@ -177,13 +201,14 @@ export default function DashboardPage() {
       validFiles.length > 1 ? { done: 0, total: validFiles.length } : null
     );
     try {
+      const activeClient = uploadClient.trim() || clientFilter || undefined;
       if (validFiles.length === 1) {
-        await uploadDocument(validFiles[0]);
+        await uploadDocument(validFiles[0], activeClient);
         await loadData();
       } else {
         for (let i = 0; i < validFiles.length; i += BATCH_CHUNK_SIZE) {
           const chunk = validFiles.slice(i, i + BATCH_CHUNK_SIZE);
-          const result = await uploadDocumentsBatch(chunk);
+          const result = await uploadDocumentsBatch(chunk, activeClient);
           for (const err of result.errors) {
             localErrors.push(`${err.filename}: ${err.detail}`);
           }
@@ -264,6 +289,10 @@ export default function DashboardPage() {
     } finally {
       setDeletingId(null);
     }
+  }
+
+  if (initialLoaded && requiresAuth) {
+    return <LandingPage />;
   }
 
   return (
@@ -372,17 +401,17 @@ export default function DashboardPage() {
         </div>
       )}
 
-      {/* Architectural Metric Grid */}
+      {/* Architectural Business Metric Grid */}
       <section className="mt-6 grid grid-cols-2 divide-y divide-[#d4d4d0] border border-[#d4d4d0] bg-white sm:grid-cols-4 sm:divide-x sm:divide-y-0">
         <div className="p-5">
           <p className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#6b6b66]">
-            TOTAL PROCESSADO
+            NOTAS AUDITADAS
           </p>
           <div className="mt-2.5 flex items-baseline gap-2.5">
             <span className="tabular-nums text-3xl font-semibold tracking-tight text-[#111111]">
               {metrics?.total_documents ?? 0}
             </span>
-            <span className="font-mono text-[11px] text-[#6b6b66]">
+            <span className="font-mono text-[11px] text-[#166534]">
               {metrics?.auto_approval_rate ?? 0}% auto
             </span>
           </div>
@@ -390,92 +419,100 @@ export default function DashboardPage() {
 
         <div className="p-5">
           <p className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#6b6b66]">
-            FILA DE REVISÃO
+            VALOR AUDITADO
           </p>
-          <div className="mt-2.5 flex items-baseline gap-2.5">
+          <div className="mt-2.5 flex flex-col">
+            <span className="tabular-nums text-2xl font-semibold tracking-tight text-[#111111]">
+              {formatCurrency(metrics?.total_audited_amount ?? 0)}
+            </span>
+            <span className="mt-0.5 font-mono text-[11px] text-[#6b6b66]">
+              {(metrics?.auto_approved ?? 0) + (metrics?.approved_by_human ?? 0)}{" "}
+              aprovadas
+            </span>
+          </div>
+        </div>
+
+        <div className="p-5">
+          <p className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#6b6b66]">
+            VALOR EM RISCO BLOQUEADO
+          </p>
+          <div className="mt-2.5 flex flex-col">
             <span
-              className={`tabular-nums text-3xl font-semibold tracking-tight ${
-                (metrics?.needs_review ?? 0) > 0
+              className={`tabular-nums text-2xl font-semibold tracking-tight ${
+                (metrics?.at_risk_amount ?? 0) > 0
                   ? "text-[#92400e]"
                   : "text-[#111111]"
               }`}
             >
-              {metrics?.needs_review ?? 0}
+              {formatCurrency(metrics?.at_risk_amount ?? 0)}
             </span>
-            <span className="font-mono text-[11px] text-[#6b6b66]">
-              {metrics?.approved_by_human ?? 0} aprovados
-            </span>
-          </div>
-        </div>
-
-        <div className="p-5">
-          <p className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#6b6b66]">
-            LATÊNCIA MÉDIA
-          </p>
-          <div className="mt-2.5 flex items-baseline gap-2.5">
-            <span className="tabular-nums text-3xl font-semibold tracking-tight text-[#111111]">
-              {metrics ? `${Math.round(metrics.avg_latency_ms)}` : "—"}
-              <span className="ml-0.5 text-sm font-normal text-[#6b6b66]">
-                ms
-              </span>
-            </span>
-            <span className="tabular-nums font-mono text-[11px] text-[#6b6b66]">
-              ${metrics?.total_estimated_cost_usd.toFixed(5) ?? "0.00000"}
+            <span className="mt-0.5 font-mono text-[11px] text-[#6b6b66]">
+              {metrics?.needs_review ?? 0} em revisão
             </span>
           </div>
         </div>
 
         <div className="p-5">
           <p className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#6b6b66]">
-            MOTOR DE EXTRAÇÃO
+            TEMPO ECONOMIZADO
           </p>
-          <div className="mt-2.5 flex items-center gap-2">
-            <span
-              className={`inline-block h-2 w-2 ${
-                metrics?.active_ai_provider === "gemini"
-                  ? "bg-[#166534]"
-                  : "bg-[#111111]"
-              }`}
-            />
-            <span className="text-sm font-semibold text-[#111111]">
-              {metrics?.active_ai_provider === "gemini"
-                ? "Google Gemini"
-                : "Modo Demo"}
+          <div className="mt-2.5 flex items-baseline gap-2">
+            <span className="tabular-nums text-2xl font-semibold tracking-tight text-[#111111]">
+              {formatMinutesSaved(metrics?.estimated_minutes_saved ?? 0)}
             </span>
           </div>
-          <p className="mt-1 truncate font-mono text-[11px] text-[#6b6b66]">
-            {metrics?.active_model ?? "—"}
+          <p className="mt-0.5 font-mono text-[11px] text-[#6b6b66]">
+            estimativa ~4 min/nota
           </p>
         </div>
       </section>
 
-      {/* Architectural Dropzone Strip */}
-      <div
-        onDragOver={(e) => {
-          e.preventDefault();
-          setDragging(true);
-        }}
-        onDragLeave={() => setDragging(false)}
-        onDrop={handleDrop}
-        onClick={() => fileInputRef.current?.click()}
-        className={`mt-5 flex cursor-pointer items-center justify-between border border-dashed px-4 py-3 transition ${
-          dragging
-            ? "border-[#111111] bg-white"
-            : "border-[#b8b8b2] bg-[#fafaf8] hover:border-[#111111] hover:bg-white"
-        }`}
-      >
-        <div className="flex items-center gap-3 text-xs text-[#444440]">
-          <Upload className="h-3.5 w-3.5 text-[#6b6b66]" />
-          <span>
-            <strong className="font-medium text-[#111111]">
-              Arraste uma ou várias notas fiscais (PDF, PNG, JPG ou WEBP)
-            </strong>{" "}
-            ou clique para enviar em lote
+      {/* Client Tag + Dropzone Strip */}
+      <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:items-stretch">
+        <div className="flex items-center gap-2 border border-[#d4d4d0] bg-white px-3 py-2 sm:w-72">
+          <Building2 className="h-3.5 w-3.5 shrink-0 text-[#6b6b66]" />
+          <input
+            type="text"
+            list="docaudit-clients-list"
+            value={uploadClient}
+            onChange={(e) => setUploadClient(e.target.value)}
+            placeholder="Cliente / carteira (opcional)"
+            className="w-full bg-transparent text-xs text-[#111111] placeholder:text-[#8a8a84] focus:outline-none"
+          />
+          <datalist id="docaudit-clients-list">
+            {clients.map((c) => (
+              <option key={c} value={c} />
+            ))}
+          </datalist>
+        </div>
+
+        <div
+          onDragOver={(e) => {
+            e.preventDefault();
+            setDragging(true);
+          }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={handleDrop}
+          onClick={() => fileInputRef.current?.click()}
+          className={`flex flex-1 cursor-pointer items-center justify-between border border-dashed px-4 py-3 transition ${
+            dragging
+              ? "border-[#111111] bg-white"
+              : "border-[#b8b8b2] bg-[#fafaf8] hover:border-[#111111] hover:bg-white"
+          }`}
+        >
+          <div className="flex items-center gap-3 text-xs text-[#444440]">
+            <Upload className="h-3.5 w-3.5 text-[#6b6b66]" />
+            <span>
+              <strong className="font-medium text-[#111111]">
+                Arraste uma ou várias notas fiscais (PDF, PNG, JPG ou WEBP)
+              </strong>{" "}
+              ou clique para enviar em lote
+            </span>
+          </div>
+          <span className="hidden font-mono text-[11px] text-[#6b6b66] sm:inline">
+            ATÉ 50 ARQUIVOS · MAX 15 MB
           </span>
         </div>
-        <span className="hidden font-mono text-[11px] text-[#6b6b66] sm:inline">
-          ATÉ 50 ARQUIVOS · MAX 15 MB
-        </span>
       </div>
 
       {/* Swiss Data Table */}
@@ -504,10 +541,28 @@ export default function DashboardPage() {
             ))}
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {clients.length > 0 && (
+              <select
+                value={clientFilter}
+                onChange={(e) => setClientFilter(e.target.value)}
+                aria-label="Filtrar por cliente"
+                className="border border-[#c8c8c4] bg-white px-2.5 py-1 text-xs text-[#111111] focus:border-[#111111] focus:outline-none"
+              >
+                <option value="">Todos os clientes</option>
+                {clients.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            )}
             {docs.length > 0 && (
               <a
-                href={getExportCsvUrl(filter || undefined)}
+                href={getExportCsvUrl(
+                  filter || undefined,
+                  clientFilter || undefined
+                )}
                 download
                 className="inline-flex items-center gap-1.5 border border-[#c8c8c4] bg-white px-2.5 py-1 font-mono text-[11px] text-[#111111] transition hover:border-[#111111]"
               >
@@ -567,7 +622,11 @@ export default function DashboardPage() {
                       ? Math.round(doc.overall_confidence * 100)
                       : null;
 
-                  return (
+                  if (initialLoaded && requiresAuth) {
+    return <LandingPage />;
+  }
+
+  return (
                     <tr
                       key={doc.id}
                       className="group transition hover:bg-[#fafaf8]"
@@ -580,12 +639,19 @@ export default function DashboardPage() {
                         >
                           {doc.supplier_name || doc.filename}
                         </Link>
-                        <p
-                          className="mt-0.5 truncate font-mono text-[11px] text-[#6b6b66]"
-                          title={doc.filename}
-                        >
-                          {doc.filename}
-                        </p>
+                        <div className="mt-0.5 flex items-center gap-1.5">
+                          {doc.client_name && (
+                            <span className="shrink-0 border border-[#d4d4d0] bg-[#f2f2f0] px-1.5 py-0.5 font-mono text-[10px] text-[#444440]">
+                              {doc.client_name}
+                            </span>
+                          )}
+                          <p
+                            className="truncate font-mono text-[11px] text-[#6b6b66]"
+                            title={doc.filename}
+                          >
+                            {doc.filename}
+                          </p>
+                        </div>
                       </td>
 
                       <td className="whitespace-nowrap px-3 py-3">

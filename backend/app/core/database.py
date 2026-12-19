@@ -55,12 +55,19 @@ async def init_db() -> None:
                 await conn.execute(
                     text("ALTER TABLE documents ADD COLUMN organization_id VARCHAR(36)")
                 )
+            if "client_name" not in columns:
+                await conn.execute(
+                    text("ALTER TABLE documents ADD COLUMN client_name VARCHAR(120)")
+                )
         else:
             await conn.execute(
                 text("ALTER TABLE documents ADD COLUMN IF NOT EXISTS file_data BYTEA")
             )
             await conn.execute(
                 text("ALTER TABLE documents ADD COLUMN IF NOT EXISTS organization_id VARCHAR(36)")
+            )
+            await conn.execute(
+                text("ALTER TABLE documents ADD COLUMN IF NOT EXISTS client_name VARCHAR(120)")
             )
 
     _db_initialized = True

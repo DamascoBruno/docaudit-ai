@@ -57,6 +57,7 @@ class Document(Base):
     organization_id: Mapped[str | None] = mapped_column(
         String(36), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=True, index=True
     )
+    client_name: Mapped[str | None] = mapped_column(String(120), nullable=True, index=True)
     filename: Mapped[str] = mapped_column(String(255), nullable=False)
     content_type: Mapped[str] = mapped_column(String(120), nullable=False)
     file_size: Mapped[int] = mapped_column(Integer, nullable=False)

@@ -5,6 +5,7 @@ import { Building2, LogIn, LogOut, X } from "lucide-react";
 
 import {
   AUTH_CHANGE_EVENT,
+  OPEN_AUTH_MODAL_EVENT,
   clearAuthToken,
   fetchAuthMe,
   loginAccount,
@@ -31,9 +32,6 @@ export function AuthControl() {
       const me = await fetchAuthMe();
       setUser(me.user);
       setAuthRequired(me.auth_required);
-      if (me.auth_required && !me.user) {
-        setModalOpen(true);
-      }
     } catch {
       // Ignore transient API errors in header
     }
@@ -41,8 +39,18 @@ export function AuthControl() {
 
   useEffect(() => {
     syncAuth();
+    function handleOpenModal(ev: Event) {
+      const detail = (ev as CustomEvent<{ mode?: "login" | "register" }>).detail;
+      setMode(detail?.mode ?? "register");
+      setError(null);
+      setModalOpen(true);
+    }
     window.addEventListener(AUTH_CHANGE_EVENT, syncAuth);
-    return () => window.removeEventListener(AUTH_CHANGE_EVENT, syncAuth);
+    window.addEventListener(OPEN_AUTH_MODAL_EVENT, handleOpenModal);
+    return () => {
+      window.removeEventListener(AUTH_CHANGE_EVENT, syncAuth);
+      window.removeEventListener(OPEN_AUTH_MODAL_EVENT, handleOpenModal);
+    };
   }, [syncAuth]);
 
   async function handleSubmit(e: React.FormEvent) {
@@ -124,15 +132,13 @@ export function AuthControl() {
                     : "Criar conta da empresa"}
                 </h2>
               </div>
-              {!authRequired && (
-                <button
-                  type="button"
-                  onClick={() => setModalOpen(false)}
-                  className="p-1 text-[#6b6b66] hover:text-[#111111]"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => setModalOpen(false)}
+                className="p-1 text-[#6b6b66] hover:text-[#111111]"
+              >
+                <X className="h-4 w-4" />
+              </button>
             </div>
 
             <div className="mt-4 grid grid-cols-2 border border-[#d4d4d0]">

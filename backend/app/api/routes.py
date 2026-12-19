@@ -12,6 +12,7 @@ from fastapi import (
     BackgroundTasks,
     Depends,
     File,
+    Form,
     HTTPException,
     Query,
     Response,
@@ -248,6 +249,7 @@ def _build_summary(d: Document, include_extraction: bool = True) -> DocumentSumm
     ext = d.extraction if include_extraction else None
     return DocumentSummaryOut(
         id=d.id,
+        client_name=d.client_name,
         filename=d.filename,
         content_type=d.content_type,
         file_size=d.file_size,
@@ -285,6 +287,34 @@ def _compute_metrics(docs: list[Document], metrics: list[LLMUsageMetric]) -> Das
     )
     total_cost = round(sum(m.estimated_cost_usd for m in metrics), 6)
 
+    total_audited_amount = round(
+        sum(
+            d.extraction.total_amount
+            for d in docs
+            if d.extraction
+            and d.extraction.total_amount is not None
+            and d.status not in (DocumentStatus.FAILED.value, DocumentStatus.REJECTED.value)
+        ),
+        2,
+    )
+    at_risk_amount = round(
+        sum(
+            d.extraction.total_amount
+            for d in docs
+            if d.extraction
+            and d.extraction.total_amount is not None
+            and (
+                d.status == DocumentStatus.NEEDS_REVIEW.value
+                or (
+                    d.status == DocumentStatus.REJECTED.value
+                    and bool(d.extraction.validation_issues)
+                )
+            )
+        ),
+        2,
+    )
+    estimated_minutes_saved = completed * 4
+
     issue_counter: Counter[str] = Counter()
     for d in docs:
         if d.extraction and d.extraction.validation_issues:
@@ -306,6 +336,9 @@ def _compute_metrics(docs: list[Document], metrics: list[LLMUsageMetric]) -> Das
         auto_approval_rate=auto_rate,
         avg_latency_ms=avg_latency,
         total_estimated_cost_usd=total_cost,
+        total_audited_amount=total_audited_amount,
+        at_risk_amount=at_risk_amount,
+        estimated_minutes_saved=estimated_minutes_saved,
         active_ai_provider=settings.effective_ai_provider,
         active_model=(
             settings.gemini_model
@@ -411,6 +444,7 @@ async def health() -> dict:
 @router.get("/overview", response_model=OverviewOut)
 async def get_overview(
     status: str | None = Query(None),
+    client_name: str | None = Query(None),
     org_id: str | None = Depends(get_tenant_org_id),
     db: AsyncSession = Depends(get_db),
 ) -> OverviewOut:
@@ -424,7 +458,13 @@ async def get_overview(
             )
         ).all()
     )
-    doc_ids = [d.id for d in docs]
+    clients = sorted({d.client_name.strip() for d in docs if d.client_name and d.client_name.strip()})
+    client_filtered_docs = (
+        [d for d in docs if (d.client_name or "").strip() == client_name.strip()]
+        if client_name and client_name.strip()
+        else docs
+    )
+    doc_ids = [d.id for d in client_filtered_docs]
     usage_rows = (
         list(
             (
@@ -437,16 +477,24 @@ async def get_overview(
         else []
     )
 
-    metrics = _compute_metrics(docs, usage_rows)
-    filtered_docs = [d for d in docs if not status or d.status == status]
+    metrics = _compute_metrics(client_filtered_docs, usage_rows)
+    filtered_docs = [d for d in client_filtered_docs if not status or d.status == status]
 
     return OverviewOut(
         metrics=metrics,
         documents=[_build_summary(d) for d in filtered_docs],
+        clients=clients,
     )
 
 
 MAX_BATCH_FILES = 50
+
+
+def _normalize_client_name(client_name: str | None) -> str | None:
+    if not client_name:
+        return None
+    cleaned = client_name.strip()[:120]
+    return cleaned or None
 
 
 async def _ingest_uploaded_file(
@@ -454,6 +502,7 @@ async def _ingest_uploaded_file(
     db: AsyncSession,
     org_id: str | None = None,
     actor: str = "user:upload",
+    client_name: str | None = None,
 ) -> Document:
     safe_name = (file.filename or "documento").replace("/", "_").replace("\\", "_")
     data = await file.read()
@@ -475,9 +524,11 @@ async def _ingest_uploaded_file(
     storage = get_storage_service()
     storage.save(storage_key, data, detected_mime)
 
+    norm_client = _normalize_client_name(client_name)
     doc = Document(
         id=doc_id,
         organization_id=org_id,
+        client_name=norm_client,
         filename=safe_name,
         content_type=detected_mime,
         file_size=len(data),
@@ -491,7 +542,12 @@ async def _ingest_uploaded_file(
             document_id=doc.id,
             actor=actor,
             action="DOCUMENT_UPLOADED",
-            changes={"filename": safe_name, "size_bytes": len(data), "mime": detected_mime},
+            changes={
+                "filename": safe_name,
+                "size_bytes": len(data),
+                "mime": detected_mime,
+                **({"client_name": norm_client} if norm_client else {}),
+            },
             notes="Documento recebido e enviado para a fila de extração.",
         )
     )
@@ -502,12 +558,15 @@ async def _ingest_uploaded_file(
 async def upload_document(
     background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
+    client_name: str | None = Form(None),
     org_id: str | None = Depends(get_tenant_org_id),
     current_user: User | None = Depends(get_optional_user),
     db: AsyncSession = Depends(get_db),
 ) -> DocumentSummaryOut:
     actor = current_user.email if current_user else "user:upload"
-    doc = await _ingest_uploaded_file(file, db, org_id=org_id, actor=actor)
+    doc = await _ingest_uploaded_file(
+        file, db, org_id=org_id, actor=actor, client_name=client_name
+    )
     await db.commit()
     await db.refresh(doc)
 
@@ -520,6 +579,7 @@ async def upload_document(
 async def upload_documents_batch(
     background_tasks: BackgroundTasks,
     files: list[UploadFile] = File(...),
+    client_name: str | None = Form(None),
     org_id: str | None = Depends(get_tenant_org_id),
     current_user: User | None = Depends(get_optional_user),
     db: AsyncSession = Depends(get_db),
@@ -539,7 +599,9 @@ async def upload_documents_batch(
     for f in files:
         fname = f.filename or "documento"
         try:
-            doc = await _ingest_uploaded_file(f, db, org_id=org_id, actor=actor)
+            doc = await _ingest_uploaded_file(
+                f, db, org_id=org_id, actor=actor, client_name=client_name
+            )
             created_docs.append(doc)
         except HTTPException as exc:
             errors.append(BatchUploadErrorOut(filename=fname, detail=str(exc.detail)))
@@ -628,6 +690,7 @@ def _fmt_br_decimal(value: float | None) -> str:
 @router.get("/documents/export")
 async def export_documents_csv(
     status: str | None = Query(None),
+    client_name: str | None = Query(None),
     org_id: str | None = Depends(get_tenant_org_id),
     db: AsyncSession = Depends(get_db),
 ) -> Response:
@@ -639,6 +702,8 @@ async def export_documents_csv(
     )
     if status:
         stmt = stmt.where(Document.status == status)
+    if client_name and client_name.strip():
+        stmt = stmt.where(Document.client_name == client_name.strip())
 
     rows = (await db.scalars(stmt)).all()
 
@@ -647,6 +712,7 @@ async def export_documents_csv(
     writer.writerow(
         [
             "ID",
+            "Cliente",
             "Arquivo",
             "Status",
             "Fornecedor",
@@ -680,6 +746,7 @@ async def export_documents_csv(
         writer.writerow(
             [
                 d.id,
+                d.client_name or "",
                 d.filename,
                 d.status,
                 ext.supplier_name if ext and ext.supplier_name else "",

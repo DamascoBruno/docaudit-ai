@@ -161,7 +161,7 @@ async def test_duplicate_invoice_detection_and_csv_export():
         assert csv_resp.status_code == 200
         assert "text/csv" in csv_resp.headers["content-type"]
         csv_text = csv_resp.content.decode("utf-8-sig")
-        assert "ID;Arquivo;Status;Fornecedor;CNPJ;Numero_Nota" in csv_text
+        assert "ID;Cliente;Arquivo;Status;Fornecedor;CNPJ;Numero_Nota" in csv_text
         assert "NF-2026-0915" in csv_text
         assert "DUPLICATE_INVOICE" in csv_text
 

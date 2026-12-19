@@ -14,6 +14,12 @@ export const API_URL =
 
 const TOKEN_KEY = "docaudit_access_token";
 export const AUTH_CHANGE_EVENT = "docaudit-auth-change";
+export const OPEN_AUTH_MODAL_EVENT = "docaudit-open-auth-modal";
+
+export function openAuthModal(mode: "login" | "register" = "register"): void {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(new CustomEvent(OPEN_AUTH_MODAL_EVENT, { detail: { mode } }));
+}
 
 export function getAuthToken(): string | null {
   if (typeof window === "undefined") return null;
@@ -83,9 +89,15 @@ export async function loginAccount(payload: {
   return res.json();
 }
 
-export async function fetchOverview(status?: string): Promise<OverviewResponse> {
-  const query = status ? `?status=${encodeURIComponent(status)}` : "";
-  const res = await fetch(`${API_URL}/api/overview${query}`, {
+export async function fetchOverview(
+  status?: string,
+  clientName?: string
+): Promise<OverviewResponse> {
+  const params = new URLSearchParams();
+  if (status) params.set("status", status);
+  if (clientName) params.set("client_name", clientName);
+  const qs = params.toString();
+  const res = await fetch(`${API_URL}/api/overview${qs ? `?${qs}` : ""}`, {
     cache: "no-store",
     headers: authHeaders(),
   });
@@ -142,9 +154,15 @@ export async function fetchDocumentDetail(id: string): Promise<DocumentDetail> {
   return res.json();
 }
 
-export async function uploadDocument(file: File): Promise<DocumentSummary> {
+export async function uploadDocument(
+  file: File,
+  clientName?: string
+): Promise<DocumentSummary> {
   const form = new FormData();
   form.append("file", file);
+  if (clientName && clientName.trim()) {
+    form.append("client_name", clientName.trim());
+  }
   const res = await fetch(`${API_URL}/api/documents/upload`, {
     method: "POST",
     headers: authHeaders(),
@@ -197,11 +215,15 @@ export async function submitHumanReview(
 }
 
 export async function uploadDocumentsBatch(
-  files: File[]
+  files: File[],
+  clientName?: string
 ): Promise<BatchUploadResponse> {
   const form = new FormData();
   for (const file of files) {
     form.append("files", file);
+  }
+  if (clientName && clientName.trim()) {
+    form.append("client_name", clientName.trim());
   }
   const res = await fetch(`${API_URL}/api/documents/upload-batch`, {
     method: "POST",
@@ -215,9 +237,10 @@ export async function uploadDocumentsBatch(
   return res.json();
 }
 
-export function getExportCsvUrl(status?: string): string {
+export function getExportCsvUrl(status?: string, clientName?: string): string {
   const params = new URLSearchParams();
   if (status) params.set("status", status);
+  if (clientName) params.set("client_name", clientName);
   const token = getAuthToken();
   if (token) params.set("token", token);
   const qs = params.toString();
