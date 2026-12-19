@@ -1,12 +1,15 @@
 # DocAudit AI
 
-**Plataforma fullstack de extração estruturada e auditoria de documentos fiscais com IA (*Google Gemini*), motor determinístico de regras de negócio e fluxo *Human-in-the-Loop*.**
+**Plataforma fullstack de extração estruturada e auditoria fiscal automatizada para BPOs financeiros e contabilidades — com IA (*Google Gemini*), motor determinístico de regras, consulta na Receita Federal e fluxo *Human-in-the-Loop*.**
 
+[![Live App](https://img.shields.io/badge/Live_Demo-docauditai.vercel.app-166534?style=flat-square)](https://docauditai.vercel.app)
 ![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?style=flat-square&logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-009688?style=flat-square&logo=fastapi&logoColor=white)
-![Next.js 15](https://img.shields.io/badge/Next.js-15-000000?style=flat-square&logo=nextdotjs&logoColor=white)
+![Next.js 15](https://img.shields.io/badge/Next.js-15.5-000000?style=flat-square&logo=nextdotjs&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-Strict-3178C6?style=flat-square&logo=typescript&logoColor=white)
 ![Docker Compose](https://img.shields.io/badge/Docker-Compose-2496ED?style=flat-square&logo=docker&logoColor=white)
+
+> **Teste ao vivo:** https://docauditai.vercel.app
 
 ![DocAudit AI — Workbench Split-Screen](./assets/docaudit-ai-projeto.png)
 
@@ -42,11 +45,14 @@ REV -->|Revisão Split-Screen + Audit Log| UI
 ---
 
 ## Principais Funcionalidades
-* **Processamento Assíncrono em Fila:** Upload não bloqueia o cliente; processamento roda em background via **ARQ + Redis** (com retries) no Docker ou `BackgroundTasks` em modo local.
-* **Observabilidade de IA:** Registro por documento de provedor, modelo, latência (ms), tokens de entrada/saída e custo estimado em USD.
+* **Upload em Lote com Progresso (até 50 PDFs):** Envio em blocos otimizado para ambientes serverless com etiqueta de **Cliente / Carteira** (ideal para BPOs financeiros).
+* **Consulta de CNPJ Ativo na Receita Federal (BrasilAPI):** Bloqueia automaticamente notas de fornecedores com CNPJ baixado, inapto ou suspenso.
+* **Detecção de Notas Duplicadas:** Identifica duplicidades por empresa (mesmo CNPJ + número da nota ou emissão + valor) antes do pagamento.
+* **Autenticação & Isolamento Multi-Tenant:** Contas por organização (`scrypt` + JWT HS256) com isolamento de documentos, métricas, duplicidades e trilha de auditoria (`Audit Log`) vinculada ao usuário autenticado.
+* **KPIs Financeiros & Exportação CSV PT-BR:** Painel com **Valor Auditado (R$)**, **Valor em Risco Bloqueado (R$)**, **Tempo Economizado**, filtro por cliente e exportação em CSV pronto para Excel brasileiro (`;` + decimais com vírgula).
+* **Resiliência de IA em Produção:** Retry automático com fallback de modelo (`gemini-3.5-flash-lite` → `gemini-3.8-flash`) + botão **Reprocessar** em 1 clique.
 * **Workbench *Split-Screen*:** Visualizador de PDF/imagem com controle de zoom, alertas de validação vinculados diretamente ao campo com erro, reconciliação matemática ao vivo e timeline visual de auditoria.
-* **Modo Demo Zero-Config:** Funciona imediatamente sem chave de API (usando extrator determinístico + gerador de notas fiscais de exemplo) e alterna automaticamente para o **Google Gemini** ao definir `GEMINI_API_KEY`.
-* **CI/CD & Qualidade:** GitHub Actions rodando `ruff`, `pytest` (unitários + integração com mock), suite de *Evals* e build do Next.js a cada push.
+* **CI/CD & Qualidade:** GitHub Actions rodando `ruff`, `pytest` (**13/13 testes**), suite de *Evals* (**7/7 — 100%**) e build do Next.js 15.5 a cada push.
 
 ---
 
