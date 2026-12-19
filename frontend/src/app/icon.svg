@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <rect width="64" height="64" rx="10" fill="#111111"/>
+  <!-- Stylized fiscal document -->
+  <path d="M18 14H36L46 24V50H18V14Z" fill="#FFFFFF"/>
+  <path d="M36 14V24H46L36 14Z" fill="#D4D4D0"/>
+  <!-- Ledger lines -->
+  <rect x="23" y="29" width="16" height="3" rx="1" fill="#111111"/>
+  <rect x="23" y="36" width="11" height="3" rx="1" fill="#6B6B66"/>
+  <rect x="23" y="43" width="8" height="3" rx="1" fill="#A3A39E"/>
+  <!-- Audit verification seal -->
+  <circle cx="44" cy="44" r="11" fill="#166534" stroke="#111111" stroke-width="3"/>
+  <path d="M39.5 44.2L42.6 47.2L48.8 41" stroke="#FFFFFF" stroke-width="2.8" stroke-linecap="square" stroke-linejoin="miter"/>
+</svg>

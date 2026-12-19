@@ -10,6 +10,7 @@ import {
   SplitSquareHorizontal,
 } from "lucide-react";
 
+import { BrandLogo } from "@/components/BrandLogo";
 import { openAuthModal } from "@/lib/api";
 
 export function LandingPage() {
@@ -17,6 +18,9 @@ export function LandingPage() {
     <main className="mx-auto max-w-[1200px] px-6 py-12 sm:py-16">
       {/* Hero */}
       <section className="border border-[#d4d4d0] bg-white p-8 sm:p-12">
+        <div className="mb-5">
+          <BrandLogo size="md" />
+        </div>
         <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-[#6b6b66]">
           AUDITORIA FISCAL AUTOMATIZADA · BPO FINANCEIRO &amp; CONTABILIDADE
         </p>
