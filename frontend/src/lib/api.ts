@@ -1,4 +1,5 @@
 import type {
+  BatchUploadResponse,
   DashboardMetrics,
   DocumentDetail,
   DocumentSummary,
@@ -98,6 +99,29 @@ export async function submitHumanReview(
     throw new Error(err.detail || "Erro ao salvar revisao");
   }
   return res.json();
+}
+
+export async function uploadDocumentsBatch(
+  files: File[]
+): Promise<BatchUploadResponse> {
+  const form = new FormData();
+  for (const file of files) {
+    form.append("files", file);
+  }
+  const res = await fetch(`${API_URL}/api/documents/upload-batch`, {
+    method: "POST",
+    body: form,
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: "Erro no upload em lote" }));
+    throw new Error(err.detail || "Erro no upload em lote");
+  }
+  return res.json();
+}
+
+export function getExportCsvUrl(status?: string): string {
+  const query = status ? `?status=${encodeURIComponent(status)}` : "";
+  return `${API_URL}/api/documents/export${query}`;
 }
 
 export function getDocumentFileUrl(id: string): string {

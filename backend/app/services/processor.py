@@ -12,9 +12,10 @@ from app.models.document import (
     Extraction,
     LLMUsageMetric,
 )
+from app.schemas.document import ValidationIssueSchema
 from app.services.ai_extractor import extract_invoice_with_ai
 from app.services.storage import get_storage_service
-from app.services.validator import validate_extraction
+from app.services.validator import sanitize_digits, validate_extraction
 
 logger = logging.getLogger(__name__)
 
@@ -59,6 +60,53 @@ async def process_document_pipeline(document_id: str) -> None:
                 result.data,
                 confidence_threshold=settings.confidence_threshold,
             )
+
+            # Check for potential duplicate invoices already persisted in the database
+            if result.data.is_financial_document:
+                cnpj_digits = sanitize_digits(result.data.supplier_cnpj)
+                inv_norm = (result.data.invoice_number or "").strip().upper()
+                if len(cnpj_digits) == 14 and (
+                    inv_norm or (result.data.issue_date and result.data.total_amount is not None)
+                ):
+                    candidates = (
+                        await db.execute(
+                            select(Document, Extraction)
+                            .join(Extraction, Extraction.document_id == Document.id)
+                            .where(
+                                Document.id != doc.id,
+                                Document.status.notin_(
+                                    [DocumentStatus.REJECTED.value, DocumentStatus.FAILED.value]
+                                ),
+                            )
+                        )
+                    ).all()
+                    for cand_doc, cand_ext in candidates:
+                        if sanitize_digits(cand_ext.supplier_cnpj) != cnpj_digits:
+                            continue
+                        cand_inv = (cand_ext.invoice_number or "").strip().upper()
+                        same_invoice = bool(inv_norm and cand_inv and inv_norm == cand_inv)
+                        same_fallback = (
+                            not inv_norm
+                            and bool(result.data.issue_date)
+                            and cand_ext.issue_date == result.data.issue_date
+                            and result.data.total_amount is not None
+                            and cand_ext.total_amount is not None
+                            and abs(cand_ext.total_amount - result.data.total_amount) <= 0.01
+                        )
+                        if same_invoice or same_fallback:
+                            issues.append(
+                                ValidationIssueSchema(
+                                    code="DUPLICATE_INVOICE",
+                                    field="invoice_number",
+                                    severity="error",
+                                    message=(
+                                        f"Possível nota duplicada: já existe documento semelhante "
+                                        f"({cand_doc.filename}, ID {cand_doc.id[:8]})."
+                                    ),
+                                )
+                            )
+                            should_auto_approve = False
+                            break
 
             existing = await db.scalar(
                 select(Extraction).where(Extraction.document_id == doc.id)

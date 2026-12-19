@@ -1,3 +1,5 @@
+import csv
+import io
 import json
 import os
 from collections import Counter
@@ -28,6 +30,8 @@ from app.models.document import (
     LLMUsageMetric,
 )
 from app.schemas.document import (
+    BatchUploadErrorOut,
+    BatchUploadOut,
     DashboardMetricsOut,
     DocumentDetailOut,
     DocumentSummaryOut,
@@ -342,12 +346,10 @@ async def get_overview(
     )
 
 
-@router.post("/documents/upload", response_model=DocumentSummaryOut, status_code=201)
-async def upload_document(
-    background_tasks: BackgroundTasks,
-    file: UploadFile = File(...),
-    db: AsyncSession = Depends(get_db),
-) -> DocumentSummaryOut:
+MAX_BATCH_FILES = 50
+
+
+async def _ingest_uploaded_file(file: UploadFile, db: AsyncSession) -> Document:
     safe_name = (file.filename or "documento").replace("/", "_").replace("\\", "_")
     data = await file.read()
     if not data:
@@ -387,12 +389,60 @@ async def upload_document(
             notes="Documento recebido e enviado para a fila de extração.",
         )
     )
+    return doc
+
+
+@router.post("/documents/upload", response_model=DocumentSummaryOut, status_code=201)
+async def upload_document(
+    background_tasks: BackgroundTasks,
+    file: UploadFile = File(...),
+    db: AsyncSession = Depends(get_db),
+) -> DocumentSummaryOut:
+    doc = await _ingest_uploaded_file(file, db)
     await db.commit()
     await db.refresh(doc)
 
     await _dispatch_processing(doc.id, background_tasks)
 
     return _build_summary(doc, include_extraction=False)
+
+
+@router.post("/documents/upload-batch", response_model=BatchUploadOut, status_code=201)
+async def upload_documents_batch(
+    background_tasks: BackgroundTasks,
+    files: list[UploadFile] = File(...),
+    db: AsyncSession = Depends(get_db),
+) -> BatchUploadOut:
+    if not files:
+        raise HTTPException(status_code=400, detail="Nenhum arquivo enviado.")
+    if len(files) > MAX_BATCH_FILES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Limite máximo de {MAX_BATCH_FILES} arquivos por lote.",
+        )
+
+    created_docs: list[Document] = []
+    errors: list[BatchUploadErrorOut] = []
+
+    for f in files:
+        fname = f.filename or "documento"
+        try:
+            doc = await _ingest_uploaded_file(f, db)
+            created_docs.append(doc)
+        except HTTPException as exc:
+            errors.append(BatchUploadErrorOut(filename=fname, detail=str(exc.detail)))
+
+    if created_docs:
+        await db.commit()
+        for doc in created_docs:
+            await db.refresh(doc)
+        for doc in created_docs:
+            await _dispatch_processing(doc.id, background_tasks)
+
+    return BatchUploadOut(
+        uploaded=[_build_summary(doc, include_extraction=False) for doc in created_docs],
+        errors=errors,
+    )
 
 
 @router.post("/documents/demo", response_model=DocumentSummaryOut, status_code=201)
@@ -451,6 +501,95 @@ async def list_documents(
 
     rows = (await db.scalars(stmt)).all()
     return [_build_summary(d) for d in rows]
+
+
+def _fmt_br_decimal(value: float | None) -> str:
+    if value is None:
+        return ""
+    return f"{value:.2f}".replace(".", ",")
+
+
+@router.get("/documents/export")
+async def export_documents_csv(
+    status: str | None = Query(None),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    stmt = (
+        select(Document)
+        .options(selectinload(Document.extraction))
+        .order_by(desc(Document.created_at))
+    )
+    if status:
+        stmt = stmt.where(Document.status == status)
+
+    rows = (await db.scalars(stmt)).all()
+
+    buf = io.StringIO()
+    writer = csv.writer(buf, delimiter=";", lineterminator="\r\n")
+    writer.writerow(
+        [
+            "ID",
+            "Arquivo",
+            "Status",
+            "Fornecedor",
+            "CNPJ",
+            "Numero_Nota",
+            "Emissao",
+            "Vencimento",
+            "Moeda",
+            "Subtotal",
+            "Impostos",
+            "Total",
+            "Confianca_Pct",
+            "Qtd_Alertas",
+            "Alertas",
+            "Provedor",
+            "Criado_Em",
+        ]
+    )
+
+    for d in rows:
+        ext = d.extraction
+        issues_list = ext.validation_issues if ext and ext.validation_issues else []
+        issues_summary = " | ".join(
+            f"{i.get('code', '')}: {i.get('message', '')}" for i in issues_list
+        )
+        conf_pct = (
+            f"{round(ext.overall_confidence * 100, 1):.1f}".replace(".", ",")
+            if ext and ext.overall_confidence is not None
+            else ""
+        )
+        writer.writerow(
+            [
+                d.id,
+                d.filename,
+                d.status,
+                ext.supplier_name if ext and ext.supplier_name else "",
+                ext.supplier_cnpj if ext and ext.supplier_cnpj else "",
+                ext.invoice_number if ext and ext.invoice_number else "",
+                ext.issue_date if ext and ext.issue_date else "",
+                ext.due_date if ext and ext.due_date else "",
+                ext.currency if ext and ext.currency else "BRL",
+                _fmt_br_decimal(ext.subtotal if ext else None),
+                _fmt_br_decimal(ext.tax_amount if ext else None),
+                _fmt_br_decimal(ext.total_amount if ext else None),
+                conf_pct,
+                len(issues_list),
+                issues_summary,
+                ext.provider_used if ext and ext.provider_used else "",
+                d.created_at.isoformat() if d.created_at else "",
+            ]
+        )
+
+    csv_bytes = ("\ufeff" + buf.getvalue()).encode("utf-8")
+    suffix = f"-{status.lower()}" if status else ""
+    return Response(
+        content=csv_bytes,
+        media_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="docaudit-export{suffix}.csv"'
+        },
+    )
 
 
 @router.get("/documents/{document_id}", response_model=DocumentDetailOut)

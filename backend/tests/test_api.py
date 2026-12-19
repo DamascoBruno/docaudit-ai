@@ -134,3 +134,50 @@ async def test_overview_and_delete_document():
 
         missing_resp = await client.get(f"/api/documents/{doc_id}")
         assert missing_resp.status_code == 404
+
+
+async def test_duplicate_invoice_detection_and_csv_export():
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        first = await client.post("/api/documents/demo?scenario=valid")
+        assert first.status_code == 201
+        first_id = first.json()["id"]
+
+        first_detail = (await client.get(f"/api/documents/{first_id}")).json()
+        assert first_detail["status"] == "AUTO_APPROVED"
+
+        # Second identical valid invoice must be flagged as DUPLICATE_INVOICE -> NEEDS_REVIEW
+        second = await client.post("/api/documents/demo?scenario=valid")
+        assert second.status_code == 201
+        second_id = second.json()["id"]
+
+        second_detail = (await client.get(f"/api/documents/{second_id}")).json()
+        assert second_detail["status"] == "NEEDS_REVIEW"
+        codes = [i["code"] for i in second_detail["extraction"]["validation_issues"]]
+        assert "DUPLICATE_INVOICE" in codes
+
+        # Export CSV should include UTF-8 BOM, PT-BR semicolon delimiter and both documents
+        csv_resp = await client.get("/api/documents/export")
+        assert csv_resp.status_code == 200
+        assert "text/csv" in csv_resp.headers["content-type"]
+        csv_text = csv_resp.content.decode("utf-8-sig")
+        assert "ID;Arquivo;Status;Fornecedor;CNPJ;Numero_Nota" in csv_text
+        assert "NF-2026-0915" in csv_text
+        assert "DUPLICATE_INVOICE" in csv_text
+
+
+async def test_batch_upload_handles_mixed_valid_and_invalid_files():
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        resp = await client.post(
+            "/api/documents/upload-batch",
+            files=[
+                ("files", ("doc1.pdf", b"%PDF-1.4\n1 0 obj\n<<>>\nendobj\n", "application/pdf")),
+                ("files", ("invalido.txt", b"nao e pdf", "text/plain")),
+            ],
+        )
+        assert resp.status_code == 201
+        body = resp.json()
+        assert len(body["uploaded"]) == 1
+        assert len(body["errors"]) == 1
+        assert body["errors"][0]["filename"] == "invalido.txt"

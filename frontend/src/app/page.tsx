@@ -6,6 +6,7 @@ import {
   AlertCircle,
   ArrowUpRight,
   ChevronDown,
+  Download,
   FileText,
   RefreshCw,
   Trash2,
@@ -16,7 +17,9 @@ import {
   createDemoDocument,
   deleteDocument,
   fetchOverview,
+  getExportCsvUrl,
   uploadDocument,
+  uploadDocumentsBatch,
 } from "@/lib/api";
 import type { DashboardMetrics, DocumentSummary } from "@/types/document";
 
@@ -119,21 +122,33 @@ export default function DashboardPage() {
     return () => clearInterval(interval);
   }, [hasInFlight, loadData]);
 
-  async function processFile(file: File) {
-    const lowerName = file.name.toLowerCase();
-    const hasValidExt = ALLOWED_EXTENSIONS.some((ext) =>
-      lowerName.endsWith(ext)
-    );
-    if (!hasValidExt) {
-      setError(
-        "Formato não suportado. Envie apenas arquivos PDF, PNG, JPG ou WEBP (máx. 15 MB)."
+  async function processFiles(fileList: File[]) {
+    if (fileList.length === 0) return;
+
+    const validFiles: File[] = [];
+    const localErrors: string[] = [];
+
+    for (const file of fileList) {
+      const lowerName = file.name.toLowerCase();
+      const hasValidExt = ALLOWED_EXTENSIONS.some((ext) =>
+        lowerName.endsWith(ext)
       );
-      if (fileInputRef.current) fileInputRef.current.value = "";
-      return;
+      if (!hasValidExt) {
+        localErrors.push(`${file.name}: formato não suportado`);
+        continue;
+      }
+      if (file.size === 0 || file.size > MAX_FILE_BYTES) {
+        localErrors.push(`${file.name}: tamanho inválido (máx. 15 MB)`);
+        continue;
+      }
+      validFiles.push(file);
     }
-    if (file.size === 0 || file.size > MAX_FILE_BYTES) {
+
+    if (validFiles.length === 0) {
       setError(
-        "Tamanho de arquivo inválido. O documento deve ter entre 1 byte e 15 MB."
+        localErrors.length > 0
+          ? `Nenhum arquivo válido: ${localErrors.slice(0, 3).join("; ")}.`
+          : "Formato não suportado. Envie apenas PDF, PNG, JPG ou WEBP (máx. 15 MB)."
       );
       if (fileInputRef.current) fileInputRef.current.value = "";
       return;
@@ -142,10 +157,24 @@ export default function DashboardPage() {
     setUploading(true);
     setError(null);
     try {
-      await uploadDocument(file);
+      if (validFiles.length === 1) {
+        await uploadDocument(validFiles[0]);
+      } else {
+        const result = await uploadDocumentsBatch(validFiles);
+        for (const err of result.errors) {
+          localErrors.push(`${err.filename}: ${err.detail}`);
+        }
+      }
       await loadData();
+      if (localErrors.length > 0) {
+        setError(
+          `Alguns arquivos foram ignorados: ${localErrors.slice(0, 3).join("; ")}${
+            localErrors.length > 3 ? ` (+${localErrors.length - 3})` : ""
+          }.`
+        );
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Erro ao enviar arquivo");
+      setError(err instanceof Error ? err.message : "Erro ao enviar arquivo(s)");
     } finally {
       setUploading(false);
       if (fileInputRef.current) fileInputRef.current.value = "";
@@ -153,15 +182,15 @@ export default function DashboardPage() {
   }
 
   async function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (file) await processFile(file);
+    const files = e.target.files ? Array.from(e.target.files) : [];
+    if (files.length > 0) await processFiles(files);
   }
 
   async function handleDrop(e: React.DragEvent) {
     e.preventDefault();
     setDragging(false);
-    const file = e.dataTransfer.files?.[0];
-    if (file) await processFile(file);
+    const files = e.dataTransfer.files ? Array.from(e.dataTransfer.files) : [];
+    if (files.length > 0) await processFiles(files);
   }
 
   async function handleDemo(scenario: "valid" | "divergent") {
@@ -260,6 +289,7 @@ export default function DashboardPage() {
           <input
             ref={fileInputRef}
             type="file"
+            multiple
             accept=".pdf,.png,.jpg,.jpeg,.webp"
             className="hidden"
             onChange={handleFileChange}
@@ -370,13 +400,13 @@ export default function DashboardPage() {
           <Upload className="h-3.5 w-3.5 text-[#6b6b66]" />
           <span>
             <strong className="font-medium text-[#111111]">
-              Arraste uma nota fiscal (PDF, PNG, JPG ou WEBP)
+              Arraste uma ou várias notas fiscais (PDF, PNG, JPG ou WEBP)
             </strong>{" "}
-            ou clique para iniciar a auditoria
+            ou clique para enviar em lote
           </span>
         </div>
         <span className="hidden font-mono text-[11px] text-[#6b6b66] sm:inline">
-          MAX 15 MB
+          ATÉ 50 ARQUIVOS · MAX 15 MB
         </span>
       </div>
 
@@ -406,14 +436,26 @@ export default function DashboardPage() {
             ))}
           </div>
 
-          <button
-            type="button"
-            onClick={loadData}
-            className="inline-flex items-center gap-1.5 px-2 py-1 font-mono text-[11px] text-[#52524e] transition hover:text-[#111111]"
-          >
-            <RefreshCw className="h-3 w-3" />
-            ATUALIZAR
-          </button>
+          <div className="flex items-center gap-2">
+            {docs.length > 0 && (
+              <a
+                href={getExportCsvUrl(filter || undefined)}
+                download
+                className="inline-flex items-center gap-1.5 border border-[#c8c8c4] bg-white px-2.5 py-1 font-mono text-[11px] text-[#111111] transition hover:border-[#111111]"
+              >
+                <Download className="h-3 w-3" />
+                EXPORTAR CSV
+              </a>
+            )}
+            <button
+              type="button"
+              onClick={loadData}
+              className="inline-flex items-center gap-1.5 px-2 py-1 font-mono text-[11px] text-[#52524e] transition hover:text-[#111111]"
+            >
+              <RefreshCw className="h-3 w-3" />
+              ATUALIZAR
+            </button>
+          </div>
         </div>
 
         {docs.length === 0 ? (

@@ -163,3 +163,13 @@ class DashboardMetricsOut(BaseModel):
 class OverviewOut(BaseModel):
     metrics: DashboardMetricsOut
     documents: list[DocumentSummaryOut]
+
+
+class BatchUploadErrorOut(BaseModel):
+    filename: str
+    detail: str
+
+
+class BatchUploadOut(BaseModel):
+    uploaded: list[DocumentSummaryOut]
+    errors: list[BatchUploadErrorOut]

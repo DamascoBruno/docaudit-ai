@@ -110,3 +110,13 @@ export interface OverviewResponse {
   metrics: DashboardMetrics;
   documents: DocumentSummary[];
 }
+
+export interface BatchUploadError {
+  filename: string;
+  detail: string;
+}
+
+export interface BatchUploadResponse {
+  uploaded: DocumentSummary[];
+  errors: BatchUploadError[];
+}
