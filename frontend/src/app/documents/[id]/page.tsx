@@ -15,6 +15,8 @@ import {
 } from "lucide-react";
 
 import {
+  AUTH_CHANGE_EVENT,
+  fetchAuthMe,
   fetchDocumentDetail,
   getDocumentFileUrl,
   submitHumanReview,
@@ -48,6 +50,8 @@ export default function DocumentReviewPage({
 }) {
   const { id } = use(params);
   const [doc, setDoc] = useState<DocumentDetail | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [actorEmail, setActorEmail] = useState<string>("analista@docaudit.ai");
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<{
     type: "success" | "error";
@@ -70,31 +74,59 @@ export default function DocumentReviewPage({
   const [notes, setNotes] = useState("");
 
   useEffect(() => {
-    fetchDocumentDetail(id).then((data) => {
-      setDoc(data);
-      if (data.extraction) {
-        setSupplierName(data.extraction.supplier_name ?? "");
-        setSupplierCnpj(data.extraction.supplier_cnpj ?? "");
-        setInvoiceNumber(data.extraction.invoice_number ?? "");
-        setIssueDate(data.extraction.issue_date ?? "");
-        setDueDate(data.extraction.due_date ?? "");
-        setSubtotal(
-          data.extraction.subtotal !== null
-            ? String(data.extraction.subtotal)
-            : ""
-        );
-        setTaxAmount(
-          data.extraction.tax_amount !== null
-            ? String(data.extraction.tax_amount)
-            : ""
-        );
-        setTotalAmount(
-          data.extraction.total_amount !== null
-            ? String(data.extraction.total_amount)
-            : ""
+    let active = true;
+
+    async function loadDocument() {
+      setLoadError(null);
+      try {
+        const [data, me] = await Promise.all([
+          fetchDocumentDetail(id),
+          fetchAuthMe().catch(() => null),
+        ]);
+        if (!active) return;
+        if (me?.user?.email) {
+          setActorEmail(me.user.email);
+        }
+        setDoc(data);
+        if (data.extraction) {
+          setSupplierName(data.extraction.supplier_name ?? "");
+          setSupplierCnpj(data.extraction.supplier_cnpj ?? "");
+          setInvoiceNumber(data.extraction.invoice_number ?? "");
+          setIssueDate(data.extraction.issue_date ?? "");
+          setDueDate(data.extraction.due_date ?? "");
+          setSubtotal(
+            data.extraction.subtotal !== null
+              ? String(data.extraction.subtotal)
+              : ""
+          );
+          setTaxAmount(
+            data.extraction.tax_amount !== null
+              ? String(data.extraction.tax_amount)
+              : ""
+          );
+          setTotalAmount(
+            data.extraction.total_amount !== null
+              ? String(data.extraction.total_amount)
+              : ""
+          );
+        }
+      } catch (err) {
+        if (!active) return;
+        setDoc(null);
+        setLoadError(
+          err instanceof Error
+            ? err.message
+            : "Não foi possível carregar o documento. Verifique seu login ou permissões."
         );
       }
-    });
+    }
+
+    loadDocument();
+    window.addEventListener(AUTH_CHANGE_EVENT, loadDocument);
+    return () => {
+      active = false;
+      window.removeEventListener(AUTH_CHANGE_EVENT, loadDocument);
+    };
   }, [id]);
 
   const issuesByField = useMemo(() => {
@@ -124,7 +156,7 @@ export default function DocumentReviewPage({
     try {
       const updated = await submitHumanReview(id, {
         decision,
-        actor: "analista@docaudit.ai",
+        actor: actorEmail,
         notes: notes || undefined,
         supplier_name: supplierName || null,
         supplier_cnpj: supplierCnpj || null,
@@ -152,6 +184,24 @@ export default function DocumentReviewPage({
     } finally {
       setSaving(false);
     }
+  }
+
+  if (loadError) {
+    return (
+      <div className="flex h-[calc(100vh-52px)] flex-col items-center justify-center gap-4 px-6 text-center">
+        <AlertCircle className="h-6 w-6 text-[#b91c1c]" />
+        <p className="max-w-md text-sm font-medium text-[#111111]">
+          {loadError}
+        </p>
+        <Link
+          href="/"
+          className="inline-flex items-center gap-1.5 border border-[#111111] bg-[#111111] px-4 py-2 font-mono text-xs uppercase tracking-wider text-white transition hover:bg-[#2a2a28]"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" />
+          Voltar ao painel
+        </Link>
+      </div>
+    );
   }
 
   if (!doc) {

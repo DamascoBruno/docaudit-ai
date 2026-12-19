@@ -453,6 +453,7 @@ async def _ingest_uploaded_file(
     file: UploadFile,
     db: AsyncSession,
     org_id: str | None = None,
+    actor: str = "user:upload",
 ) -> Document:
     safe_name = (file.filename or "documento").replace("/", "_").replace("\\", "_")
     data = await file.read()
@@ -488,7 +489,7 @@ async def _ingest_uploaded_file(
     db.add(
         AuditLog(
             document_id=doc.id,
-            actor="user:upload",
+            actor=actor,
             action="DOCUMENT_UPLOADED",
             changes={"filename": safe_name, "size_bytes": len(data), "mime": detected_mime},
             notes="Documento recebido e enviado para a fila de extração.",
@@ -502,9 +503,11 @@ async def upload_document(
     background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
     org_id: str | None = Depends(get_tenant_org_id),
+    current_user: User | None = Depends(get_optional_user),
     db: AsyncSession = Depends(get_db),
 ) -> DocumentSummaryOut:
-    doc = await _ingest_uploaded_file(file, db, org_id=org_id)
+    actor = current_user.email if current_user else "user:upload"
+    doc = await _ingest_uploaded_file(file, db, org_id=org_id, actor=actor)
     await db.commit()
     await db.refresh(doc)
 
@@ -518,6 +521,7 @@ async def upload_documents_batch(
     background_tasks: BackgroundTasks,
     files: list[UploadFile] = File(...),
     org_id: str | None = Depends(get_tenant_org_id),
+    current_user: User | None = Depends(get_optional_user),
     db: AsyncSession = Depends(get_db),
 ) -> BatchUploadOut:
     if not files:
@@ -528,13 +532,14 @@ async def upload_documents_batch(
             detail=f"Limite máximo de {MAX_BATCH_FILES} arquivos por lote.",
         )
 
+    actor = current_user.email if current_user else "user:upload"
     created_docs: list[Document] = []
     errors: list[BatchUploadErrorOut] = []
 
     for f in files:
         fname = f.filename or "documento"
         try:
-            doc = await _ingest_uploaded_file(f, db, org_id=org_id)
+            doc = await _ingest_uploaded_file(f, db, org_id=org_id, actor=actor)
             created_docs.append(doc)
         except HTTPException as exc:
             errors.append(BatchUploadErrorOut(filename=fname, detail=str(exc.detail)))
@@ -765,6 +770,7 @@ async def review_document(
     document_id: str,
     payload: ReviewDecisionIn,
     org_id: str | None = Depends(get_tenant_org_id),
+    current_user: User | None = Depends(get_optional_user),
     db: AsyncSession = Depends(get_db),
 ) -> DocumentDetailOut:
     stmt = (
@@ -828,7 +834,7 @@ async def review_document(
     db.add(
         AuditLog(
             document_id=doc.id,
-            actor=payload.actor,
+            actor=current_user.email if current_user else payload.actor,
             action=f"HUMAN_{payload.decision}",
             changes=diff,
             notes=payload.notes or f"Revisão humana concluída com status {payload.decision}.",

@@ -26,6 +26,7 @@ import type { DashboardMetrics, DocumentSummary } from "@/types/document";
 
 const ALLOWED_EXTENSIONS = [".pdf", ".png", ".jpg", ".jpeg", ".webp"];
 const MAX_FILE_BYTES = 15 * 1024 * 1024;
+const BATCH_CHUNK_SIZE = 3;
 
 const STATUS_META: Record<
   DocumentSummary["status"],
@@ -90,6 +91,10 @@ export default function DashboardPage() {
   const [docs, setDocs] = useState<DocumentSummary[]>([]);
   const [filter, setFilter] = useState<string>("");
   const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<{
+    done: number;
+    total: number;
+  } | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const [demoMenuOpen, setDemoMenuOpen] = useState(false);
@@ -165,16 +170,27 @@ export default function DashboardPage() {
 
     setUploading(true);
     setError(null);
+    setUploadProgress(
+      validFiles.length > 1 ? { done: 0, total: validFiles.length } : null
+    );
     try {
       if (validFiles.length === 1) {
         await uploadDocument(validFiles[0]);
+        await loadData();
       } else {
-        const result = await uploadDocumentsBatch(validFiles);
-        for (const err of result.errors) {
-          localErrors.push(`${err.filename}: ${err.detail}`);
+        for (let i = 0; i < validFiles.length; i += BATCH_CHUNK_SIZE) {
+          const chunk = validFiles.slice(i, i + BATCH_CHUNK_SIZE);
+          const result = await uploadDocumentsBatch(chunk);
+          for (const err of result.errors) {
+            localErrors.push(`${err.filename}: ${err.detail}`);
+          }
+          setUploadProgress({
+            done: Math.min(i + chunk.length, validFiles.length),
+            total: validFiles.length,
+          });
+          await loadData();
         }
       }
-      await loadData();
       if (localErrors.length > 0) {
         setError(
           `Alguns arquivos foram ignorados: ${localErrors.slice(0, 3).join("; ")}${
@@ -186,6 +202,7 @@ export default function DashboardPage() {
       setError(err instanceof Error ? err.message : "Erro ao enviar arquivo(s)");
     } finally {
       setUploading(false);
+      setUploadProgress(null);
       if (fileInputRef.current) fileInputRef.current.value = "";
     }
   }
@@ -305,6 +322,30 @@ export default function DashboardPage() {
           />
         </div>
       </div>
+
+      {uploadProgress && (
+        <div className="mt-5 border border-[#111111] bg-white px-4 py-3">
+          <div className="flex items-center justify-between font-mono text-[11px] text-[#111111]">
+            <span>
+              PROCESSANDO LOTE: {uploadProgress.done} / {uploadProgress.total}{" "}
+              ARQUIVOS
+            </span>
+            <span>
+              {Math.round((uploadProgress.done / uploadProgress.total) * 100)}%
+            </span>
+          </div>
+          <div className="mt-2 h-1.5 w-full bg-[#e6e6e2]">
+            <div
+              className="h-full bg-[#111111] transition-all duration-300"
+              style={{
+                width: `${Math.round(
+                  (uploadProgress.done / uploadProgress.total) * 100
+                )}%`,
+              }}
+            />
+          </div>
+        </div>
+      )}
 
       {error && (
         <div className="mt-5 flex items-center gap-2.5 border border-[#b91c1c] bg-white px-4 py-3 text-xs font-medium text-[#b91c1c]">
