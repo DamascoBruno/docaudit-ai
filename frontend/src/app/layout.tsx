@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Inter, JetBrains_Mono } from "next/font/google";
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
+import { AuthControl } from "@/components/AuthControl";
 import "./globals.css";
 
 const inter = Inter({
@@ -52,7 +53,8 @@ export default function RootLayout({
               </nav>
             </div>
 
-            <div className="flex items-center gap-4">
+            <div className="flex items-center gap-3">
+              <AuthControl />
               <a
                 href={`${
                   process.env.NEXT_PUBLIC_API_URL ||

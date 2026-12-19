@@ -23,13 +23,25 @@ from sqlalchemy.orm import selectinload
 
 from app.core.config import get_settings
 from app.core.database import get_db, get_db_status
+from app.core.security import (
+    create_access_token,
+    get_optional_user,
+    get_tenant_org_id,
+    hash_password,
+    verify_password,
+)
 from app.models.document import (
     AuditLog,
     Document,
     DocumentStatus,
     LLMUsageMetric,
+    Organization,
+    User,
 )
 from app.schemas.document import (
+    AuthMeOut,
+    AuthTokenOut,
+    AuthUserOut,
     BatchUploadErrorOut,
     BatchUploadOut,
     DashboardMetricsOut,
@@ -38,7 +50,9 @@ from app.schemas.document import (
     ExtractedInvoiceSchema,
     FieldConfidencesSchema,
     LineItemSchema,
+    LoginIn,
     OverviewOut,
+    RegisterIn,
     ReviewDecisionIn,
 )
 from app.services.processor import process_document_pipeline
@@ -303,6 +317,79 @@ def _compute_metrics(docs: list[Document], metrics: list[LLMUsageMetric]) -> Das
     )
 
 
+def _org_filter(org_id: str | None):
+    return Document.organization_id == org_id if org_id is not None else Document.organization_id.is_(None)
+
+
+def _user_out(user: User, org_name: str) -> AuthUserOut:
+    return AuthUserOut(
+        id=user.id,
+        name=user.name,
+        email=user.email,
+        organization_id=user.organization_id,
+        organization_name=org_name,
+    )
+
+
+@router.post("/auth/register", response_model=AuthTokenOut, status_code=201)
+async def register(
+    payload: RegisterIn,
+    db: AsyncSession = Depends(get_db),
+) -> AuthTokenOut:
+    email_norm = payload.email.strip().lower()
+    if "@" not in email_norm or "." not in email_norm.split("@")[-1]:
+        raise HTTPException(status_code=400, detail="E-mail inválido.")
+
+    existing = await db.scalar(select(User).where(User.email == email_norm))
+    if existing:
+        raise HTTPException(status_code=409, detail="Já existe uma conta com este e-mail.")
+
+    org = Organization(name=payload.organization_name.strip())
+    db.add(org)
+    await db.flush()
+
+    user = User(
+        organization_id=org.id,
+        name=payload.name.strip(),
+        email=email_norm,
+        password_hash=hash_password(payload.password),
+    )
+    db.add(user)
+    await db.commit()
+    await db.refresh(user)
+
+    token = create_access_token(user.id, org.id, user.email)
+    return AuthTokenOut(access_token=token, user=_user_out(user, org.name))
+
+
+@router.post("/auth/login", response_model=AuthTokenOut)
+async def login(
+    payload: LoginIn,
+    db: AsyncSession = Depends(get_db),
+) -> AuthTokenOut:
+    email_norm = payload.email.strip().lower()
+    user = await db.scalar(
+        select(User).where(User.email == email_norm).options(selectinload(User.organization))
+    )
+    if not user or not verify_password(payload.password, user.password_hash):
+        raise HTTPException(status_code=401, detail="E-mail ou senha incorretos.")
+
+    org_name = user.organization.name if user.organization else "Organização"
+    token = create_access_token(user.id, user.organization_id, user.email)
+    return AuthTokenOut(access_token=token, user=_user_out(user, org_name))
+
+
+@router.get("/auth/me", response_model=AuthMeOut)
+async def auth_me(
+    user: User | None = Depends(get_optional_user),
+) -> AuthMeOut:
+    settings = get_settings()
+    if user is None:
+        return AuthMeOut(auth_required=settings.auth_required, user=None)
+    org_name = user.organization.name if user.organization else "Organização"
+    return AuthMeOut(auth_required=settings.auth_required, user=_user_out(user, org_name))
+
+
 @router.get("/health")
 async def health() -> dict:
     settings = get_settings()
@@ -324,18 +411,31 @@ async def health() -> dict:
 @router.get("/overview", response_model=OverviewOut)
 async def get_overview(
     status: str | None = Query(None),
+    org_id: str | None = Depends(get_tenant_org_id),
     db: AsyncSession = Depends(get_db),
 ) -> OverviewOut:
     docs = list(
         (
             await db.scalars(
                 select(Document)
+                .where(_org_filter(org_id))
                 .options(selectinload(Document.extraction))
                 .order_by(desc(Document.created_at))
             )
         ).all()
     )
-    usage_rows = list((await db.scalars(select(LLMUsageMetric))).all())
+    doc_ids = [d.id for d in docs]
+    usage_rows = (
+        list(
+            (
+                await db.scalars(
+                    select(LLMUsageMetric).where(LLMUsageMetric.document_id.in_(doc_ids))
+                )
+            ).all()
+        )
+        if doc_ids
+        else []
+    )
 
     metrics = _compute_metrics(docs, usage_rows)
     filtered_docs = [d for d in docs if not status or d.status == status]
@@ -349,7 +449,11 @@ async def get_overview(
 MAX_BATCH_FILES = 50
 
 
-async def _ingest_uploaded_file(file: UploadFile, db: AsyncSession) -> Document:
+async def _ingest_uploaded_file(
+    file: UploadFile,
+    db: AsyncSession,
+    org_id: str | None = None,
+) -> Document:
     safe_name = (file.filename or "documento").replace("/", "_").replace("\\", "_")
     data = await file.read()
     if not data:
@@ -372,6 +476,7 @@ async def _ingest_uploaded_file(file: UploadFile, db: AsyncSession) -> Document:
 
     doc = Document(
         id=doc_id,
+        organization_id=org_id,
         filename=safe_name,
         content_type=detected_mime,
         file_size=len(data),
@@ -396,9 +501,10 @@ async def _ingest_uploaded_file(file: UploadFile, db: AsyncSession) -> Document:
 async def upload_document(
     background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
+    org_id: str | None = Depends(get_tenant_org_id),
     db: AsyncSession = Depends(get_db),
 ) -> DocumentSummaryOut:
-    doc = await _ingest_uploaded_file(file, db)
+    doc = await _ingest_uploaded_file(file, db, org_id=org_id)
     await db.commit()
     await db.refresh(doc)
 
@@ -411,6 +517,7 @@ async def upload_document(
 async def upload_documents_batch(
     background_tasks: BackgroundTasks,
     files: list[UploadFile] = File(...),
+    org_id: str | None = Depends(get_tenant_org_id),
     db: AsyncSession = Depends(get_db),
 ) -> BatchUploadOut:
     if not files:
@@ -427,7 +534,7 @@ async def upload_documents_batch(
     for f in files:
         fname = f.filename or "documento"
         try:
-            doc = await _ingest_uploaded_file(f, db)
+            doc = await _ingest_uploaded_file(f, db, org_id=org_id)
             created_docs.append(doc)
         except HTTPException as exc:
             errors.append(BatchUploadErrorOut(filename=fname, detail=str(exc.detail)))
@@ -449,6 +556,7 @@ async def upload_documents_batch(
 async def create_demo_document(
     background_tasks: BackgroundTasks,
     scenario: Literal["valid", "divergent"] = Query("divergent"),
+    org_id: str | None = Depends(get_tenant_org_id),
     db: AsyncSession = Depends(get_db),
 ) -> DocumentSummaryOut:
     """Creates a realistic Brazilian invoice sample to showcase the pipeline in 1 click."""
@@ -461,6 +569,7 @@ async def create_demo_document(
 
     doc = Document(
         id=doc_id,
+        organization_id=org_id,
         filename=filename,
         content_type="image/svg+xml",
         file_size=len(data),
@@ -489,10 +598,12 @@ async def create_demo_document(
 @router.get("/documents", response_model=list[DocumentSummaryOut])
 async def list_documents(
     status: str | None = Query(None),
+    org_id: str | None = Depends(get_tenant_org_id),
     db: AsyncSession = Depends(get_db),
 ) -> list[DocumentSummaryOut]:
     stmt = (
         select(Document)
+        .where(_org_filter(org_id))
         .options(selectinload(Document.extraction))
         .order_by(desc(Document.created_at))
     )
@@ -512,10 +623,12 @@ def _fmt_br_decimal(value: float | None) -> str:
 @router.get("/documents/export")
 async def export_documents_csv(
     status: str | None = Query(None),
+    org_id: str | None = Depends(get_tenant_org_id),
     db: AsyncSession = Depends(get_db),
 ) -> Response:
     stmt = (
         select(Document)
+        .where(_org_filter(org_id))
         .options(selectinload(Document.extraction))
         .order_by(desc(Document.created_at))
     )
@@ -595,11 +708,12 @@ async def export_documents_csv(
 @router.get("/documents/{document_id}", response_model=DocumentDetailOut)
 async def get_document(
     document_id: str,
+    org_id: str | None = Depends(get_tenant_org_id),
     db: AsyncSession = Depends(get_db),
 ) -> DocumentDetailOut:
     stmt = (
         select(Document)
-        .where(Document.id == document_id)
+        .where(Document.id == document_id, _org_filter(org_id))
         .options(
             selectinload(Document.extraction),
             selectinload(Document.audit_logs),
@@ -615,9 +729,10 @@ async def get_document(
 @router.get("/documents/{document_id}/file")
 async def get_document_file(
     document_id: str,
+    org_id: str | None = Depends(get_tenant_org_id),
     db: AsyncSession = Depends(get_db),
 ) -> Response:
-    doc = await db.get(Document, document_id)
+    doc = await db.scalar(select(Document).where(Document.id == document_id, _org_filter(org_id)))
     if not doc:
         raise HTTPException(status_code=404, detail="Documento não encontrado.")
     storage = get_storage_service()
@@ -634,9 +749,10 @@ async def get_document_file(
 @router.delete("/documents/{document_id}", status_code=204)
 async def delete_document(
     document_id: str,
+    org_id: str | None = Depends(get_tenant_org_id),
     db: AsyncSession = Depends(get_db),
 ) -> Response:
-    doc = await db.get(Document, document_id)
+    doc = await db.scalar(select(Document).where(Document.id == document_id, _org_filter(org_id)))
     if not doc:
         raise HTTPException(status_code=404, detail="Documento não encontrado.")
     await db.delete(doc)
@@ -648,11 +764,12 @@ async def delete_document(
 async def review_document(
     document_id: str,
     payload: ReviewDecisionIn,
+    org_id: str | None = Depends(get_tenant_org_id),
     db: AsyncSession = Depends(get_db),
 ) -> DocumentDetailOut:
     stmt = (
         select(Document)
-        .where(Document.id == document_id)
+        .where(Document.id == document_id, _org_filter(org_id))
         .options(
             selectinload(Document.extraction),
             selectinload(Document.audit_logs),
@@ -725,9 +842,29 @@ async def review_document(
 
 
 @router.get("/metrics", response_model=DashboardMetricsOut)
-async def get_metrics(db: AsyncSession = Depends(get_db)) -> DashboardMetricsOut:
+async def get_metrics(
+    org_id: str | None = Depends(get_tenant_org_id),
+    db: AsyncSession = Depends(get_db),
+) -> DashboardMetricsOut:
     docs = list(
-        (await db.scalars(select(Document).options(selectinload(Document.extraction)))).all()
+        (
+            await db.scalars(
+                select(Document)
+                .where(_org_filter(org_id))
+                .options(selectinload(Document.extraction))
+            )
+        ).all()
     )
-    metrics = list((await db.scalars(select(LLMUsageMetric))).all())
+    doc_ids = [d.id for d in docs]
+    metrics = (
+        list(
+            (
+                await db.scalars(
+                    select(LLMUsageMetric).where(LLMUsageMetric.document_id.in_(doc_ids))
+                )
+            ).all()
+        )
+        if doc_ids
+        else []
+    )
     return _compute_metrics(docs, metrics)

@@ -120,3 +120,22 @@ export interface BatchUploadResponse {
   uploaded: DocumentSummary[];
   errors: BatchUploadError[];
 }
+
+export interface AuthUser {
+  id: string;
+  name: string;
+  email: string;
+  organization_id: string;
+  organization_name: string;
+}
+
+export interface AuthTokenResponse {
+  access_token: string;
+  token_type: string;
+  user: AuthUser;
+}
+
+export interface AuthMeResponse {
+  auth_required: boolean;
+  user: AuthUser | null;
+}

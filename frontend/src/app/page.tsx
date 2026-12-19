@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 
 import {
+  AUTH_CHANGE_EVENT,
   createDemoDocument,
   deleteDocument,
   fetchOverview,
@@ -101,15 +102,23 @@ export default function DashboardPage() {
       setMetrics(overview.metrics);
       setDocs(overview.documents);
       setError(null);
-    } catch {
-      setError(
-        "Não foi possível conectar à API. Tente atualizar novamente em instantes."
-      );
+    } catch (err) {
+      if (err instanceof Error && err.message === "AUTH_REQUIRED") {
+        setDocs([]);
+        setMetrics(null);
+        setError("Faça login para acessar os documentos da sua empresa.");
+      } else {
+        setError(
+          "Não foi possível conectar à API. Tente atualizar novamente em instantes."
+        );
+      }
     }
   }, [filter]);
 
   useEffect(() => {
     loadData();
+    window.addEventListener(AUTH_CHANGE_EVENT, loadData);
+    return () => window.removeEventListener(AUTH_CHANGE_EVENT, loadData);
   }, [loadData]);
 
   // Only poll while there are documents actively being processed

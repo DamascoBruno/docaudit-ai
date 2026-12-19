@@ -181,3 +181,115 @@ async def test_batch_upload_handles_mixed_valid_and_invalid_files():
         assert len(body["uploaded"]) == 1
         assert len(body["errors"]) == 1
         assert body["errors"][0]["filename"] == "invalido.txt"
+
+
+async def test_auth_and_multi_tenant_isolation():
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        # Register Org A
+        reg_a = await client.post(
+            "/api/auth/register",
+            json={
+                "organization_name": "BPO Alfa Ltda",
+                "name": "Ana Alfa",
+                "email": "ana@bpoalfa.com.br",
+                "password": "senha-forte-123",
+            },
+        )
+        assert reg_a.status_code == 201
+        token_a = reg_a.json()["access_token"]
+        headers_a = {"Authorization": f"Bearer {token_a}"}
+
+        # Login Org A works
+        login_a = await client.post(
+            "/api/auth/login",
+            json={"email": "ana@bpoalfa.com.br", "password": "senha-forte-123"},
+        )
+        assert login_a.status_code == 200
+        assert login_a.json()["user"]["organization_name"] == "BPO Alfa Ltda"
+
+        # Register Org B
+        reg_b = await client.post(
+            "/api/auth/register",
+            json={
+                "organization_name": "Contabilidade Beta",
+                "name": "Carlos Beta",
+                "email": "carlos@beta.com.br",
+                "password": "outra-senha-456",
+            },
+        )
+        assert reg_b.status_code == 201
+        headers_b = {"Authorization": f"Bearer {reg_b.json()['access_token']}"}
+
+        # Org A creates a valid demo document
+        doc_a_resp = await client.post("/api/documents/demo?scenario=valid", headers=headers_a)
+        assert doc_a_resp.status_code == 201
+        doc_a_id = doc_a_resp.json()["id"]
+
+        # Org A sees its document
+        ov_a = (await client.get("/api/overview", headers=headers_a)).json()
+        assert any(d["id"] == doc_a_id for d in ov_a["documents"])
+
+        # Org B cannot list, view, or delete Org A's document
+        ov_b = (await client.get("/api/overview", headers=headers_b)).json()
+        assert all(d["id"] != doc_a_id for d in ov_b["documents"])
+        assert (await client.get(f"/api/documents/{doc_a_id}", headers=headers_b)).status_code == 404
+        assert (await client.delete(f"/api/documents/{doc_a_id}", headers=headers_b)).status_code == 404
+
+        # Org B creating the same valid invoice must NOT collide with Org A's duplicate check
+        doc_b_resp = await client.post("/api/documents/demo?scenario=valid", headers=headers_b)
+        assert doc_b_resp.status_code == 201
+        doc_b_detail = (
+            await client.get(f"/api/documents/{doc_b_resp.json()['id']}", headers=headers_b)
+        ).json()
+        assert doc_b_detail["status"] == "AUTO_APPROVED"
+
+
+async def test_cnpj_lookup_handles_active_inactive_and_not_found(monkeypatch):
+    from app.services import cnpj_lookup
+
+    cnpj_lookup.clear_cnpj_cache()
+
+    class DummyResp:
+        def __init__(self, status_code: int, payload: dict | None = None):
+            self.status_code = status_code
+            self._payload = payload or {}
+
+        def json(self):
+            return self._payload
+
+    responses = {
+        "11222333000181": DummyResp(
+            200, {"descricao_situacao_cadastral": "ATIVA", "situacao_cadastral": 2, "razao_social": "EMPRESA OK"}
+        ),
+        "22333444000155": DummyResp(
+            200, {"descricao_situacao_cadastral": "BAIXADA", "situacao_cadastral": 8}
+        ),
+        "33444555000122": DummyResp(404),
+    }
+
+    class DummyClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def get(self, url, headers=None):
+            digits = url.rsplit("/", 1)[-1]
+            return responses[digits]
+
+    monkeypatch.setattr(cnpj_lookup.httpx, "AsyncClient", DummyClient)
+
+    active = await cnpj_lookup.lookup_cnpj_status("11.222.333/0001-81")
+    assert active is not None and active.found and active.is_active
+
+    inactive = await cnpj_lookup.lookup_cnpj_status("22.333.444/0001-55")
+    assert inactive is not None and inactive.found and not inactive.is_active
+    assert inactive.status_label == "BAIXADA"
+
+    missing = await cnpj_lookup.lookup_cnpj_status("33.444.555/0001-22")
+    assert missing is not None and not missing.found and not missing.is_active

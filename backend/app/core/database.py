@@ -51,9 +51,16 @@ async def init_db() -> None:
             columns = {row[1] for row in res.fetchall()}
             if "file_data" not in columns:
                 await conn.execute(text("ALTER TABLE documents ADD COLUMN file_data BLOB"))
+            if "organization_id" not in columns:
+                await conn.execute(
+                    text("ALTER TABLE documents ADD COLUMN organization_id VARCHAR(36)")
+                )
         else:
             await conn.execute(
                 text("ALTER TABLE documents ADD COLUMN IF NOT EXISTS file_data BYTEA")
+            )
+            await conn.execute(
+                text("ALTER TABLE documents ADD COLUMN IF NOT EXISTS organization_id VARCHAR(36)")
             )
 
     _db_initialized = True

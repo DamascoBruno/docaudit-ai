@@ -1,4 +1,6 @@
 import type {
+  AuthMeResponse,
+  AuthTokenResponse,
   BatchUploadResponse,
   DashboardMetrics,
   DocumentDetail,
@@ -10,11 +12,84 @@ export const API_URL =
   process.env.NEXT_PUBLIC_API_URL ||
   (process.env.NODE_ENV === "development" ? "http://localhost:8000" : "");
 
+const TOKEN_KEY = "docaudit_access_token";
+export const AUTH_CHANGE_EVENT = "docaudit-auth-change";
+
+export function getAuthToken(): string | null {
+  if (typeof window === "undefined") return null;
+  return window.localStorage.getItem(TOKEN_KEY);
+}
+
+export function setAuthToken(token: string): void {
+  if (typeof window === "undefined") return;
+  window.localStorage.setItem(TOKEN_KEY, token);
+  window.dispatchEvent(new Event(AUTH_CHANGE_EVENT));
+}
+
+export function clearAuthToken(): void {
+  if (typeof window === "undefined") return;
+  window.localStorage.removeItem(TOKEN_KEY);
+  window.dispatchEvent(new Event(AUTH_CHANGE_EVENT));
+}
+
+function authHeaders(extra?: Record<string, string>): Record<string, string> {
+  const token = getAuthToken();
+  return {
+    ...(extra ?? {}),
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  };
+}
+
+export async function fetchAuthMe(): Promise<AuthMeResponse> {
+  const res = await fetch(`${API_URL}/api/auth/me`, {
+    cache: "no-store",
+    headers: authHeaders(),
+  });
+  if (!res.ok) throw new Error("Falha ao verificar sessão");
+  return res.json();
+}
+
+export async function registerAccount(payload: {
+  organization_name: string;
+  name: string;
+  email: string;
+  password: string;
+}): Promise<AuthTokenResponse> {
+  const res = await fetch(`${API_URL}/api/auth/register`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: "Erro ao criar conta" }));
+    throw new Error(err.detail || "Erro ao criar conta");
+  }
+  return res.json();
+}
+
+export async function loginAccount(payload: {
+  email: string;
+  password: string;
+}): Promise<AuthTokenResponse> {
+  const res = await fetch(`${API_URL}/api/auth/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: "Credenciais inválidas" }));
+    throw new Error(err.detail || "Credenciais inválidas");
+  }
+  return res.json();
+}
+
 export async function fetchOverview(status?: string): Promise<OverviewResponse> {
   const query = status ? `?status=${encodeURIComponent(status)}` : "";
   const res = await fetch(`${API_URL}/api/overview${query}`, {
     cache: "no-store",
+    headers: authHeaders(),
   });
+  if (res.status === 401) throw new Error("AUTH_REQUIRED");
   if (!res.ok) throw new Error("Falha ao carregar painel de auditoria");
   return res.json();
 }
@@ -22,12 +97,16 @@ export async function fetchOverview(status?: string): Promise<OverviewResponse> 
 export async function deleteDocument(id: string): Promise<void> {
   const res = await fetch(`${API_URL}/api/documents/${id}`, {
     method: "DELETE",
+    headers: authHeaders(),
   });
   if (!res.ok) throw new Error("Falha ao excluir documento");
 }
 
 export async function fetchMetrics(): Promise<DashboardMetrics> {
-  const res = await fetch(`${API_URL}/api/metrics`, { cache: "no-store" });
+  const res = await fetch(`${API_URL}/api/metrics`, {
+    cache: "no-store",
+    headers: authHeaders(),
+  });
   if (!res.ok) throw new Error("Falha ao carregar metricas");
   return res.json();
 }
@@ -36,6 +115,7 @@ export async function fetchDocuments(status?: string): Promise<DocumentSummary[]
   const query = status ? `?status=${encodeURIComponent(status)}` : "";
   const res = await fetch(`${API_URL}/api/documents${query}`, {
     cache: "no-store",
+    headers: authHeaders(),
   });
   if (!res.ok) throw new Error("Falha ao carregar documentos");
   return res.json();
@@ -44,6 +124,7 @@ export async function fetchDocuments(status?: string): Promise<DocumentSummary[]
 export async function fetchDocumentDetail(id: string): Promise<DocumentDetail> {
   const res = await fetch(`${API_URL}/api/documents/${id}`, {
     cache: "no-store",
+    headers: authHeaders(),
   });
   if (!res.ok) throw new Error("Documento nao encontrado");
   return res.json();
@@ -54,6 +135,7 @@ export async function uploadDocument(file: File): Promise<DocumentSummary> {
   form.append("file", file);
   const res = await fetch(`${API_URL}/api/documents/upload`, {
     method: "POST",
+    headers: authHeaders(),
     body: form,
   });
   if (!res.ok) {
@@ -68,6 +150,7 @@ export async function createDemoDocument(
 ): Promise<DocumentSummary> {
   const res = await fetch(`${API_URL}/api/documents/demo?scenario=${scenario}`, {
     method: "POST",
+    headers: authHeaders(),
   });
   if (!res.ok) throw new Error("Erro ao gerar documento demo");
   return res.json();
@@ -91,7 +174,7 @@ export async function submitHumanReview(
 ): Promise<DocumentDetail> {
   const res = await fetch(`${API_URL}/api/documents/${id}/review`, {
     method: "PATCH",
-    headers: { "Content-Type": "application/json" },
+    headers: authHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify(payload),
   });
   if (!res.ok) {
@@ -110,6 +193,7 @@ export async function uploadDocumentsBatch(
   }
   const res = await fetch(`${API_URL}/api/documents/upload-batch`, {
     method: "POST",
+    headers: authHeaders(),
     body: form,
   });
   if (!res.ok) {
@@ -120,10 +204,16 @@ export async function uploadDocumentsBatch(
 }
 
 export function getExportCsvUrl(status?: string): string {
-  const query = status ? `?status=${encodeURIComponent(status)}` : "";
-  return `${API_URL}/api/documents/export${query}`;
+  const params = new URLSearchParams();
+  if (status) params.set("status", status);
+  const token = getAuthToken();
+  if (token) params.set("token", token);
+  const qs = params.toString();
+  return `${API_URL}/api/documents/export${qs ? `?${qs}` : ""}`;
 }
 
 export function getDocumentFileUrl(id: string): string {
-  return `${API_URL}/api/documents/${id}/file`;
+  const token = getAuthToken();
+  const qs = token ? `?token=${encodeURIComponent(token)}` : "";
+  return `${API_URL}/api/documents/${id}/file${qs}`;
 }

@@ -14,6 +14,7 @@ from app.models.document import (
 )
 from app.schemas.document import ValidationIssueSchema
 from app.services.ai_extractor import extract_invoice_with_ai
+from app.services.cnpj_lookup import lookup_cnpj_status
 from app.services.storage import get_storage_service
 from app.services.validator import sanitize_digits, validate_extraction
 
@@ -61,19 +62,63 @@ async def process_document_pipeline(document_id: str) -> None:
                 confidence_threshold=settings.confidence_threshold,
             )
 
-            # Check for potential duplicate invoices already persisted in the database
+            # Check Receita Federal status via BrasilAPI (skipped in mock mode to keep tests/demos offline)
+            if (
+                result.data.is_financial_document
+                and settings.cnpj_lookup_enabled
+                and result.provider != "mock"
+                and not any(
+                    i.code in ("MISSING_CNPJ", "INVALID_CNPJ_CHECKSUM") for i in issues
+                )
+            ):
+                cnpj_info = await lookup_cnpj_status(result.data.supplier_cnpj)
+                if cnpj_info is not None:
+                    if not cnpj_info.found:
+                        issues.append(
+                            ValidationIssueSchema(
+                                code="CNPJ_NOT_FOUND_RECEITA",
+                                field="supplier_cnpj",
+                                severity="warning",
+                                message=(
+                                    f"CNPJ '{result.data.supplier_cnpj}' não foi localizado "
+                                    "na base pública da Receita Federal (BrasilAPI)."
+                                ),
+                            )
+                        )
+                        should_auto_approve = False
+                    elif not cnpj_info.is_active:
+                        issues.append(
+                            ValidationIssueSchema(
+                                code="CNPJ_INACTIVE_RECEITA",
+                                field="supplier_cnpj",
+                                severity="error",
+                                message=(
+                                    f"CNPJ '{result.data.supplier_cnpj}' consta com situação "
+                                    f"'{cnpj_info.status_label}' na Receita Federal."
+                                ),
+                            )
+                        )
+                        should_auto_approve = False
+
+            # Check for potential duplicate invoices already persisted in the same tenant
             if result.data.is_financial_document:
                 cnpj_digits = sanitize_digits(result.data.supplier_cnpj)
                 inv_norm = (result.data.invoice_number or "").strip().upper()
                 if len(cnpj_digits) == 14 and (
                     inv_norm or (result.data.issue_date and result.data.total_amount is not None)
                 ):
+                    org_filter = (
+                        Document.organization_id == doc.organization_id
+                        if doc.organization_id is not None
+                        else Document.organization_id.is_(None)
+                    )
                     candidates = (
                         await db.execute(
                             select(Document, Extraction)
                             .join(Extraction, Extraction.document_id == Document.id)
                             .where(
                                 Document.id != doc.id,
+                                org_filter,
                                 Document.status.notin_(
                                     [DocumentStatus.REJECTED.value, DocumentStatus.FAILED.value]
                                 ),

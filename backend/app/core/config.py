@@ -56,6 +56,12 @@ class Settings(BaseSettings):
 
     # Business rules
     confidence_threshold: float = 0.85
+    cnpj_lookup_enabled: bool = True
+
+    # Auth & Multi-tenancy (set AUTH_REQUIRED=true in production for client isolation)
+    auth_required: bool = False
+    auth_secret_key: str = "dev-docaudit-secret-change-in-production"
+    auth_token_expire_hours: int = 168  # 7 days
 
     @model_validator(mode="after")
     def adapt_for_vercel_serverless(self) -> "Settings":

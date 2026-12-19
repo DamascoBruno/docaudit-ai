@@ -173,3 +173,34 @@ class BatchUploadErrorOut(BaseModel):
 class BatchUploadOut(BaseModel):
     uploaded: list[DocumentSummaryOut]
     errors: list[BatchUploadErrorOut]
+
+
+class RegisterIn(BaseModel):
+    organization_name: str = Field(..., min_length=2, max_length=160)
+    name: str = Field(..., min_length=2, max_length=120)
+    email: str = Field(..., min_length=5, max_length=255)
+    password: str = Field(..., min_length=6, max_length=128)
+
+
+class LoginIn(BaseModel):
+    email: str = Field(..., min_length=5, max_length=255)
+    password: str = Field(..., min_length=1, max_length=128)
+
+
+class AuthUserOut(BaseModel):
+    id: str
+    name: str
+    email: str
+    organization_id: str
+    organization_name: str
+
+
+class AuthTokenOut(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    user: AuthUserOut
+
+
+class AuthMeOut(BaseModel):
+    auth_required: bool
+    user: AuthUserOut | None = None
