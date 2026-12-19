@@ -1,4 +1,5 @@
 import json
+import logging
 import re
 import time
 from dataclasses import dataclass
@@ -11,6 +12,8 @@ from app.schemas.document import (
     ExtractedInvoiceSchema,
     FieldConfidencesSchema,
 )
+
+logger = logging.getLogger(__name__)
 
 EXTRACTION_PROMPT = """
 Você é um auditor fiscal e extrator de documentos financeiros brasileiros (Notas Fiscais, Faturas, Boletos e Recibos).
@@ -82,6 +85,23 @@ def _parse_text_invoice_for_mock(raw_bytes: bytes, filename: str) -> ExtractedIn
     )
 
 
+def _is_transient_gemini_error(exc: Exception) -> bool:
+    msg = str(exc).upper()
+    return any(
+        token in msg
+        for token in (
+            "503",
+            "429",
+            "UNAVAILABLE",
+            "RESOURCE_EXHAUSTED",
+            "HIGH DEMAND",
+            "OVERLOADED",
+            "DEADLINE_EXCEEDED",
+            "TIMEOUT",
+        )
+    )
+
+
 def extract_invoice_with_ai(
     file_bytes: bytes,
     content_type: str,
@@ -120,15 +140,56 @@ def extract_invoice_with_ai(
             EXTRACTION_PROMPT,
         ]
 
-    response = client.models.generate_content(
-        model=settings.gemini_model,
-        contents=contents,
-        config=types.GenerateContentConfig(
-            response_mime_type="application/json",
-            response_schema=ExtractedInvoiceSchema,
-            temperature=0.1,
-        ),
+    candidate_models = [settings.gemini_model]
+    if (
+        settings.gemini_fallback_model
+        and settings.gemini_fallback_model != settings.gemini_model
+    ):
+        candidate_models.append(settings.gemini_fallback_model)
+
+    gen_config = types.GenerateContentConfig(
+        response_mime_type="application/json",
+        response_schema=ExtractedInvoiceSchema,
+        temperature=0.1,
     )
+
+    response = None
+    model_used = settings.gemini_model
+    last_error: Exception | None = None
+
+    for model_idx, model_name in enumerate(candidate_models):
+        for attempt in range(2):
+            try:
+                response = client.models.generate_content(
+                    model=model_name,
+                    contents=contents,
+                    config=gen_config,
+                )
+                model_used = model_name
+                break
+            except Exception as exc:
+                last_error = exc
+                is_transient = _is_transient_gemini_error(exc)
+                logger.warning(
+                    "Gemini call failed (model=%s, attempt=%d, transient=%s): %s",
+                    model_name,
+                    attempt + 1,
+                    is_transient,
+                    exc,
+                )
+                if not is_transient:
+                    # Try fallback model on 404/model-not-found, otherwise raise immediately
+                    if "404" in str(exc) and model_idx < len(candidate_models) - 1:
+                        break
+                    raise
+                if attempt == 0:
+                    time.sleep(1.0)
+        if response is not None:
+            break
+
+    if response is None:
+        assert last_error is not None
+        raise last_error
 
     latency_ms = int((time.perf_counter() - start) * 1000)
     parsed = (
@@ -148,7 +209,7 @@ def extract_invoice_with_ai(
     return ExtractionResult(
         data=parsed,
         provider="gemini",
-        model_name=settings.gemini_model,
+        model_name=model_used,
         latency_ms=latency_ms,
         prompt_tokens=prompt_tokens,
         completion_tokens=completion_tokens,

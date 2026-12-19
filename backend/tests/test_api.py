@@ -293,3 +293,54 @@ async def test_cnpj_lookup_handles_active_inactive_and_not_found(monkeypatch):
 
     missing = await cnpj_lookup.lookup_cnpj_status("33.444.555/0001-22")
     assert missing is not None and not missing.found and not missing.is_active
+
+
+async def test_reprocess_document_and_gemini_fallback(monkeypatch):
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        created = await client.post("/api/documents/demo?scenario=valid")
+        assert created.status_code == 201
+        doc_id = created.json()["id"]
+
+        reproc = await client.post(f"/api/documents/{doc_id}/reprocess")
+        assert reproc.status_code == 200
+        detail = (await client.get(f"/api/documents/{doc_id}")).json()
+        actions = [log["action"] for log in detail["audit_logs"]]
+        assert "DOCUMENT_REPROCESSED" in actions
+
+    # Unit-test Gemini transient 503 retry + fallback to secondary model
+    from app.schemas.document import ExtractedInvoiceSchema
+    from app.services import ai_extractor
+
+    calls: list[str] = []
+
+    class FakeModels:
+        def generate_content(self, *, model, contents, config):
+            calls.append(model)
+            if model == "gemini-primary":
+                raise RuntimeError("503 UNAVAILABLE: high demand")
+
+            class FakeResp:
+                parsed = ExtractedInvoiceSchema(is_financial_document=True, total_amount=100.0)
+                text = ""
+                usage_metadata = None
+
+            return FakeResp()
+
+    class FakeClient:
+        def __init__(self, api_key):
+            self.models = FakeModels()
+
+    class FakeSettings:
+        effective_ai_provider = "gemini"
+        gemini_api_key = "fake-key"
+        gemini_model = "gemini-primary"
+        gemini_fallback_model = "gemini-fallback"
+
+    monkeypatch.setattr(ai_extractor, "get_settings", lambda: FakeSettings())
+    monkeypatch.setattr(ai_extractor.genai, "Client", FakeClient)
+    monkeypatch.setattr(ai_extractor.time, "sleep", lambda _: None)
+
+    result = ai_extractor.extract_invoice_with_ai(b"%PDF-1.4", "application/pdf", "a.pdf")
+    assert result.model_name == "gemini-fallback"
+    assert calls == ["gemini-primary", "gemini-primary", "gemini-fallback"]

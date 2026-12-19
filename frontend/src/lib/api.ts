@@ -102,6 +102,18 @@ export async function deleteDocument(id: string): Promise<void> {
   if (!res.ok) throw new Error("Falha ao excluir documento");
 }
 
+export async function reprocessDocument(id: string): Promise<DocumentSummary> {
+  const res = await fetch(`${API_URL}/api/documents/${id}/reprocess`, {
+    method: "POST",
+    headers: authHeaders(),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: "Falha ao reprocessar documento" }));
+    throw new Error(err.detail || "Falha ao reprocessar documento");
+  }
+  return res.json();
+}
+
 export async function fetchMetrics(): Promise<DashboardMetrics> {
   const res = await fetch(`${API_URL}/api/metrics`, {
     cache: "no-store",

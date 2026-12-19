@@ -9,6 +9,7 @@ import {
   Download,
   FileText,
   RefreshCw,
+  RotateCcw,
   Trash2,
   Upload,
 } from "lucide-react";
@@ -19,6 +20,7 @@ import {
   deleteDocument,
   fetchOverview,
   getExportCsvUrl,
+  reprocessDocument,
   uploadDocument,
   uploadDocumentsBatch,
 } from "@/lib/api";
@@ -96,6 +98,7 @@ export default function DashboardPage() {
     total: number;
   } | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [reprocessingId, setReprocessingId] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const [demoMenuOpen, setDemoMenuOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -230,6 +233,21 @@ export default function DashboardPage() {
       setError(err instanceof Error ? err.message : "Erro ao gerar exemplo");
     } finally {
       setUploading(false);
+    }
+  }
+
+  async function handleReprocess(id: string) {
+    setReprocessingId(id);
+    setError(null);
+    try {
+      await reprocessDocument(id);
+      await loadData();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Erro ao reprocessar documento"
+      );
+    } finally {
+      setReprocessingId(null);
     }
   }
 
@@ -628,6 +646,18 @@ export default function DashboardPage() {
 
                       <td className="whitespace-nowrap px-3 py-3 text-right">
                         <div className="inline-flex items-center gap-1.5">
+                          {doc.status === "FAILED" && (
+                            <button
+                              type="button"
+                              onClick={() => handleReprocess(doc.id)}
+                              disabled={reprocessingId === doc.id}
+                              title={doc.error_message || "Reprocessar documento"}
+                              className="inline-flex items-center gap-1 border border-[#b91c1c] bg-white px-2.5 py-1 font-mono text-[11px] text-[#b91c1c] transition hover:bg-[#b91c1c] hover:text-white disabled:opacity-40"
+                            >
+                              <RotateCcw className="h-3 w-3" />
+                              {reprocessingId === doc.id ? "..." : "REPROCESSAR"}
+                            </button>
+                          )}
                           <Link
                             href={`/documents/${doc.id}`}
                             className="inline-flex items-center gap-1 border border-[#d4d4d0] bg-white px-2.5 py-1 font-mono text-[11px] text-[#111111] transition hover:border-[#111111] hover:bg-[#111111] hover:text-white"

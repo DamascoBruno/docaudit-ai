@@ -751,6 +751,46 @@ async def get_document_file(
     return Response(content=content, media_type=doc.content_type)
 
 
+@router.post("/documents/{document_id}/reprocess", response_model=DocumentSummaryOut)
+async def reprocess_document(
+    document_id: str,
+    background_tasks: BackgroundTasks,
+    org_id: str | None = Depends(get_tenant_org_id),
+    current_user: User | None = Depends(get_optional_user),
+    db: AsyncSession = Depends(get_db),
+) -> DocumentSummaryOut:
+    doc = await db.scalar(
+        select(Document)
+        .where(Document.id == document_id, _org_filter(org_id))
+        .options(selectinload(Document.extraction))
+    )
+    if not doc:
+        raise HTTPException(status_code=404, detail="Documento não encontrado.")
+
+    doc.status = DocumentStatus.PENDING.value
+    doc.error_message = None
+    db.add(
+        AuditLog(
+            document_id=doc.id,
+            actor=current_user.email if current_user else "user:reprocess",
+            action="DOCUMENT_REPROCESSED",
+            changes={"status": "PENDING"},
+            notes="Documento reenfileirado manualmente para nova extração e auditoria.",
+        )
+    )
+    await db.commit()
+    await db.refresh(doc)
+
+    await _dispatch_processing(doc.id, background_tasks)
+
+    refreshed = await db.scalar(
+        select(Document)
+        .where(Document.id == doc.id)
+        .options(selectinload(Document.extraction))
+    )
+    return _build_summary(refreshed or doc)
+
+
 @router.delete("/documents/{document_id}", status_code=204)
 async def delete_document(
     document_id: str,

@@ -53,6 +53,7 @@ class Settings(BaseSettings):
     ai_provider: Literal["auto", "gemini", "mock"] = "auto"
     gemini_api_key: str = ""
     gemini_model: str = "gemini-3.5-flash-lite"
+    gemini_fallback_model: str = "gemini-3.8-flash"
 
     # Business rules
     confidence_threshold: float = 0.85
