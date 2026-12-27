@@ -344,3 +344,29 @@ async def test_reprocess_document_and_gemini_fallback(monkeypatch):
     result = ai_extractor.extract_invoice_with_ai(b"%PDF-1.4", "application/pdf", "a.pdf")
     assert result.model_name == "gemini-fallback"
     assert calls == ["gemini-primary", "gemini-primary", "gemini-fallback"]
+
+
+async def test_one_click_demo_login_seeds_sample_invoices():
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        demo_resp = await client.post("/api/auth/demo")
+        assert demo_resp.status_code == 200
+        body = demo_resp.json()
+        assert body["access_token"]
+        assert body["user"]["email"] == "demo@docaudit.ai"
+
+        headers = {"Authorization": f"Bearer {body['access_token']}"}
+        ov = await client.get("/api/overview", headers=headers)
+        assert ov.status_code == 200
+        docs = ov.json()["documents"]
+        assert len(docs) >= 2
+        statuses = {d["status"] for d in docs}
+        assert "AUTO_APPROVED" in statuses
+        assert "NEEDS_REVIEW" in statuses
+
+        # Calling /api/auth/demo again reuses the existing sandbox without duplicating seed docs
+        demo_again = await client.post("/api/auth/demo")
+        assert demo_again.status_code == 200
+        ov_again = await client.get("/api/overview", headers=headers)
+        assert len(ov_again.json()["documents"]) == len(docs)
+

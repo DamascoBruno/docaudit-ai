@@ -1,19 +1,41 @@
 "use client";
 
+import { useState } from "react";
 import {
   ArrowRight,
   Building2,
   CheckCircle2,
   FileSpreadsheet,
   Lock,
+  Play,
   ShieldAlert,
   SplitSquareHorizontal,
 } from "lucide-react";
 
 import { BrandLogo } from "@/components/BrandLogo";
-import { openAuthModal } from "@/lib/api";
+import { loginDemoAccount, openAuthModal, setAuthToken } from "@/lib/api";
 
 export function LandingPage() {
+  const [startingDemo, setStartingDemo] = useState(false);
+  const [demoError, setDemoError] = useState<string | null>(null);
+
+  async function handleStartDemo() {
+    setStartingDemo(true);
+    setDemoError(null);
+    try {
+      const res = await loginDemoAccount();
+      setAuthToken(res.access_token);
+    } catch (err) {
+      setDemoError(
+        err instanceof Error
+          ? err.message
+          : "Não foi possível abrir o ambiente de demonstração."
+      );
+    } finally {
+      setStartingDemo(false);
+    }
+  }
+
   return (
     <main className="mx-auto max-w-[1200px] px-6 py-12 sm:py-16">
       {/* Hero */}
@@ -41,6 +63,16 @@ export function LandingPage() {
         <div className="mt-8 flex flex-wrap items-center gap-3">
           <button
             type="button"
+            onClick={handleStartDemo}
+            disabled={startingDemo}
+            className="inline-flex items-center gap-2 border border-[#166534] bg-[#166534] px-5 py-3 text-xs font-medium uppercase tracking-wider text-white transition hover:bg-[#14532d] disabled:opacity-60"
+          >
+            <Play className="h-3.5 w-3.5 fill-current" />
+            {startingDemo ? "Abrindo demo..." : "Testar Demo ao Vivo (sem cadastro)"}
+          </button>
+
+          <button
+            type="button"
             onClick={() => openAuthModal("register")}
             className="inline-flex items-center gap-2 border border-[#111111] bg-[#111111] px-5 py-3 text-xs font-medium uppercase tracking-wider text-white transition hover:bg-[#2a2a28]"
           >
@@ -56,6 +88,10 @@ export function LandingPage() {
             Já tenho conta · Entrar
           </button>
         </div>
+
+        {demoError && (
+          <p className="mt-3 text-xs text-[#b91c1c]">{demoError}</p>
+        )}
 
         <div className="mt-8 grid grid-cols-1 gap-3 border-t border-[#e6e6e2] pt-6 text-xs text-[#52524e] sm:grid-cols-3">
           <div className="flex items-center gap-2">

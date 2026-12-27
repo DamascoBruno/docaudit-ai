@@ -423,6 +423,79 @@ async def auth_me(
     return AuthMeOut(auth_required=settings.auth_required, user=_user_out(user, org_name))
 
 
+DEMO_ACCOUNT_EMAIL = "demo@docaudit.ai"
+
+
+@router.post("/auth/demo", response_model=AuthTokenOut)
+async def login_demo(
+    background_tasks: BackgroundTasks,
+    db: AsyncSession = Depends(get_db),
+) -> AuthTokenOut:
+    """Instant 1-click sandbox session for recruiters and evaluators, pre-seeded with sample invoices."""
+    user = await db.scalar(
+        select(User)
+        .where(User.email == DEMO_ACCOUNT_EMAIL)
+        .options(selectinload(User.organization))
+    )
+    if user is None:
+        org = Organization(name="Demo Contabilidade BPO")
+        db.add(org)
+        await db.flush()
+        user = User(
+            organization_id=org.id,
+            name="Visitante Demo",
+            email=DEMO_ACCOUNT_EMAIL,
+            password_hash=hash_password(f"demo-{uuid4().hex}"),
+        )
+        db.add(user)
+        await db.commit()
+        await db.refresh(user)
+        org_name = org.name
+    else:
+        org_name = user.organization.name if user.organization else "Demo Contabilidade BPO"
+
+    # Seed 2 sample invoices if the demo workspace is empty
+    existing_doc = await db.scalar(
+        select(Document.id).where(Document.organization_id == user.organization_id).limit(1)
+    )
+    if existing_doc is None:
+        storage = get_storage_service()
+        seeded_ids: list[str] = []
+        for scenario in ("divergent", "valid"):
+            filename, data = _render_demo_invoice_svg(scenario)  # type: ignore[arg-type]
+            doc_id = str(uuid4())
+            storage_key = f"uploads/{doc_id}/{filename}"
+            storage.save(storage_key, data, "image/svg+xml")
+            doc = Document(
+                id=doc_id,
+                organization_id=user.organization_id,
+                client_name="Carteira Demo",
+                filename=filename,
+                content_type="image/svg+xml",
+                file_size=len(data),
+                storage_key=storage_key,
+                file_data=data if os.environ.get("VERCEL") == "1" else None,
+                status=DocumentStatus.PENDING.value,
+            )
+            db.add(doc)
+            db.add(
+                AuditLog(
+                    document_id=doc.id,
+                    actor="user:demo",
+                    action="DEMO_CREATED",
+                    changes={"scenario": scenario, "filename": filename},
+                    notes="Documento de demonstração gerado automaticamente para o ambiente sandbox.",
+                )
+            )
+            seeded_ids.append(doc.id)
+        await db.commit()
+        for doc_id in seeded_ids:
+            await _dispatch_processing(doc_id, background_tasks)
+
+    token = create_access_token(user.id, user.organization_id, user.email)
+    return AuthTokenOut(access_token=token, user=_user_out(user, org_name))
+
+
 @router.get("/health")
 async def health() -> dict:
     settings = get_settings()

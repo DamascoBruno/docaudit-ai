@@ -20,7 +20,9 @@ import {
   AUTH_CHANGE_EVENT,
   createDemoDocument,
   deleteDocument,
+  fetchAuthMe,
   fetchOverview,
+  getAuthToken,
   getExportCsvUrl,
   reprocessDocument,
   uploadDocument,
@@ -121,6 +123,18 @@ export default function DashboardPage() {
 
   const loadData = useCallback(async () => {
     try {
+      if (!getAuthToken()) {
+        const me = await fetchAuthMe();
+        if (me.auth_required && !me.user) {
+          setDocs([]);
+          setMetrics(null);
+          setClients([]);
+          setRequiresAuth(true);
+          setError(null);
+          return;
+        }
+      }
+
       const overview = await fetchOverview(
         filter || undefined,
         clientFilter || undefined
@@ -291,7 +305,17 @@ export default function DashboardPage() {
     }
   }
 
-  if (initialLoaded && requiresAuth) {
+  if (!initialLoaded) {
+    return (
+      <main className="mx-auto flex min-h-[60vh] max-w-[1200px] items-center justify-center px-6 py-16">
+        <p className="font-mono text-xs uppercase tracking-[0.16em] text-[#6b6b66]">
+          Carregando DocAudit AI...
+        </p>
+      </main>
+    );
+  }
+
+  if (requiresAuth) {
     return <LandingPage />;
   }
 

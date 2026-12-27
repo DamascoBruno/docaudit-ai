@@ -89,6 +89,17 @@ export async function loginAccount(payload: {
   return res.json();
 }
 
+export async function loginDemoAccount(): Promise<AuthTokenResponse> {
+  const res = await fetch(`${API_URL}/api/auth/demo`, {
+    method: "POST",
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: "Erro ao iniciar modo demonstração" }));
+    throw new Error(err.detail || "Erro ao iniciar modo demonstração");
+  }
+  return res.json();
+}
+
 export async function fetchOverview(
   status?: string,
   clientName?: string

@@ -52,7 +52,7 @@ REV -->|Revisão Split-Screen + Audit Log| UI
 * **KPIs Financeiros & Exportação CSV PT-BR:** Painel com **Valor Auditado (R$)**, **Valor em Risco Bloqueado (R$)**, **Tempo Economizado**, filtro por cliente e exportação em CSV pronto para Excel brasileiro (`;` + decimais com vírgula).
 * **Resiliência de IA em Produção:** Retry automático com fallback de modelo (`gemini-3.5-flash-lite` → `gemini-3.8-flash`) + botão **Reprocessar** em 1 clique.
 * **Workbench *Split-Screen*:** Visualizador de PDF/imagem com controle de zoom, alertas de validação vinculados diretamente ao campo com erro, reconciliação matemática ao vivo e timeline visual de auditoria.
-* **CI/CD & Qualidade:** GitHub Actions rodando `ruff`, `pytest` (**13/13 testes**), suite de *Evals* (**7/7 — 100%**) e build do Next.js 15.5 a cada push.
+* **CI/CD & Qualidade:** GitHub Actions rodando `ruff`, `pytest` (**14/14 testes**), suite de *Evals* (**7/7 — 100%**) e build do Next.js 15.5 a cada push.
 
 ---
 
@@ -62,9 +62,9 @@ O projeto inclui uma suite automatizada de avaliação sobre um dataset de gabar
 
 | Métrica | Resultado |
 | :--- | :---: |
-| **Acurácia de Roteamento (`AUTO_APPROVED` vs `NEEDS_REVIEW`)** | **6 / 6 (100.0%)** |
-| **Detecção Exata de Regras de Negócio** | **6 / 6 (100.0%)** |
-| **Testes Automatizados (`pytest`)** | **5 / 5 passando** |
+| **Acurácia de Roteamento (`AUTO_APPROVED` vs `NEEDS_REVIEW`)** | **7 / 7 (100.0%)** |
+| **Detecção Exata de Regras de Negócio** | **7 / 7 (100.0%)** |
+| **Testes Automatizados (`pytest`)** | **14 / 14 passando** |
 | **Linter (`ruff`) & Type-Check (`tsc --noEmit`)** | **0 erros** |
 
 ---
